@@ -130,6 +130,8 @@ input:focus,select:focus{border-color:var(--acc);outline:none}
 .lastwork .lw-top b{font-size:21px}
 .lastwork .lw-sets{font:700 22px "Barlow Condensed",sans-serif;color:var(--acc);white-space:nowrap}
 .lastwork .lw-date{display:block;margin-top:6px;font-size:15px}
+.lastwork .tip{display:block;margin-bottom:4px}
+.lastwork .lw-title{font-size:15px}
 .journal-toggle{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;text-align:left;color:inherit;font:inherit}
 .journal-action{display:inline-flex;align-items:center;gap:6px;font:700 15px Barlow,system-ui,sans-serif;color:var(--acc);border:1.5px solid var(--acc);border-radius:99px;padding:7px 14px;white-space:nowrap}
 .journal-chev{display:inline-block;transition:transform .2s ease}
@@ -1029,8 +1031,8 @@ function recentHtml(){
     if(!best||w.dateISO>best.dateISO||(w.dateISO===best.dateISO&&(w.sortAt||0)>(best.sortAt||0)))best=w;
   });
   if(!best)return "";
-  var h="<h3>Last workout</h3>"+
-  '<button class="lastwork" data-view="'+esc(best.id||"")+'"><span class="lw-top"><b>'+esc(best.t)+'</b><span class="lw-sets">'+histSets(best)+' sets</span></span>'+
+  var h='<button class="lastwork" data-view="'+esc(best.id||"")+'"><span class="tip">Last workout</span>'+
+  '<span class="lw-top"><span class="lw-title mute">'+esc(best.t)+'</span><span class="lw-sets">'+histSets(best)+' sets</span></span>'+
   '<span class="lw-date mute">'+esc(best.d)+'</span></button>'+
   '<button class="btn ghost wide" id="see-history">See all history</button>';
   return h;
