@@ -235,10 +235,10 @@ HISTORY.forEach(function(w,i){
   if(!w.id)w.id="seed-workout-"+w.dateISO+"-"+slugify(w.t);
   if(!w.status)w.status="finished";
 });
-var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c){return{d:c[0],type:c[1],minutes:c[2],intensity:c[3],detail:c[4]};});
-var BODY_WEIGHTS=[{d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
+var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c,i){var dt=parseDateLabel(c[0]);return{id:"seed-cardio-"+dateISOOf(dt)+"-"+slugify(c[1]),d:c[0],dateISO:dateISOOf(dt),sortAt:dt.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};});
+var BODY_WEIGHTS=[{id:"seed-body-weight-2026-12-04",d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
 var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,showForm:false,wsOpen:false,keepW:"",phasePreview:false,
-  bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:true,sync:"connecting"};
+  bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:false,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
    "Use this phase". phaseState persists in Firestore meta/state and falls
@@ -259,6 +259,183 @@ function saveRestBy(){try{localStorage.setItem("liftlog-restBy",JSON.stringify(r
 var equipBy={};
 try{equipBy=JSON.parse(localStorage.getItem("liftlog-equipBy")||"{}")||{};}catch(e){equipBy={};}
 function saveEquipBy(){try{localStorage.setItem("liftlog-equipBy",JSON.stringify(equipBy));}catch(e){}}
+/* Offline copy (this phone). Every workout/cardio/body-weight change is
+   written to localStorage right away, so a logged set is never lost when
+   Firebase cannot connect (gym WiFi, offline). The local copy is the
+   fallback on load, and when Firebase connects, local-only changes are
+   synced up. Seed ids are deterministic, so the seed matches Firebase;
+   app records get a local id until Firebase gives them a real one. */
+var LOCAL_KEY="liftlog-local-v1";
+var localAvailable=true;
+try{localStorage.setItem("liftlog-test","1");localStorage.removeItem("liftlog-test");}catch(e){localAvailable=false;}
+var deletedWorkoutIds=[];
+var phaseDirtyLocal=false;
+function readLocal(){
+  if(!localAvailable)return null;
+  try{var d=JSON.parse(localStorage.getItem(LOCAL_KEY)||"null");return d&&typeof d==="object"?d:null;}catch(e){return null;}
+}
+function sameWorkout(a,b){
+  if(!a||!b)return false;
+  if(a.id&&b.id)return a.id===b.id;
+  return !!(a.dateISO&&a.dateISO===b.dateISO&&a.t===b.t);
+}
+function mergeWorkoutRecords(a,b){
+  /* Same workout (same id, or same day + title). Combine per exercise,
+     keeping the longer sets for each exercise, a real id if either has
+     one, and "finished" when the fuller version is finished. */
+  var id=a.id||b.id||null, exMap={}, order=[];
+  function addEx(list){
+    (list||[]).forEach(function(e){
+      if(!e)return;
+      if(exMap[e[0]]===undefined){exMap[e[0]]=e;order.push(e[0]);}
+      else if((e[1]||[]).length>(exMap[e[0]][1]||[]).length)exMap[e[0]]=e;
+    });
+  }
+  addEx(a.ex);addEx(b.ex);
+  var ex=order.map(function(k){return exMap[k];});
+  var sa=histSets(a),sb=histSets(b);
+  var finished=(a.status==="finished"&&sa>=sb)||(b.status==="finished"&&sb>=sa);
+  return {id:id,d:a.d||b.d,dateISO:a.dateISO||b.dateISO,sortAt:Math.max(a.sortAt||0,b.sortAt||0)||a.sortAt||b.sortAt,
+    t:a.t||b.t,ex:ex,source:a.source||b.source||"app",status:finished?"finished":"in-progress"};
+}
+function localWorkoutList(data){
+  /* Local workouts plus the in-progress workout, deduped. */
+  var list=(data&&Array.isArray(data.workouts)?data.workouts:[]).slice();
+  var ip=data&&data.inProgress?data.inProgress:null;
+  if(ip){
+    var idx=-1;
+    list.forEach(function(w,i){if(idx<0&&sameWorkout(w,ip))idx=i;});
+    if(idx<0)list.unshift(ip);
+    else list[idx]=mergeWorkoutRecords(list[idx],ip);
+  }
+  return list;
+}
+function findWorkoutIndex(record){
+  var idx=-1;
+  HISTORY.forEach(function(w,i){
+    if(idx>=0)return;
+    if(record.id&&w.id===record.id)idx=i;
+    else if(!record.id&&w.dateISO===record.dateISO&&w.t===record.t)idx=i;
+  });
+  return idx;
+}
+function upsertWorkoutLocal(record){
+  var idx=findWorkoutIndex(record);
+  if(idx<0)HISTORY.unshift(record);
+  else HISTORY[idx]=mergeWorkoutRecords(HISTORY[idx],record);
+  sortNewestFirst(HISTORY);
+}
+function removeWorkoutLocal(record){
+  /* Drop the matching workout from the local copy. If it had a Firebase
+     doc id, remember it so the cloud copy is deleted on the next sync. */
+  var removedId=null;
+  HISTORY=HISTORY.filter(function(w){
+    var match=false;
+    if(record.id&&w.id===record.id)match=true;
+    else if(!record.id&&w.status==="in-progress"&&w.dateISO===record.dateISO&&w.t===record.t)match=true;
+    if(match&&w.id)removedId=w.id;
+    return !match;
+  });
+  if(removedId&&deletedWorkoutIds.indexOf(removedId)<0)deletedWorkoutIds.push(removedId);
+  return removedId;
+}
+function writeLocal(){
+  if(!localAvailable)return false;
+  try{
+    var data={workouts:HISTORY,cardio:CARDIO_HISTORY,bodyWeights:BODY_WEIGHTS,phase:phaseState,
+      inProgress:state.workout?workoutRecordFromState(state.workout.status||"in-progress"):null,
+      deletedWorkoutIds:deletedWorkoutIds,phaseDirtyLocal:phaseDirtyLocal};
+    localStorage.setItem(LOCAL_KEY,JSON.stringify(data));
+    return true;
+  }catch(e){return false;}
+}
+function mergeWorkoutLists(localList,fbList){
+  /* Merge the copy on this phone with Firebase. Returns the merged list
+     plus the local records Firebase still needs (new, or with more sets). */
+  var merged=fbList.slice(),toPush=[];
+  localList.forEach(function(lw){
+    var idx=-1;
+    merged.forEach(function(fw,i){if(idx<0&&sameWorkout(fw,lw))idx=i;});
+    if(idx<0){merged.unshift(lw);toPush.push(lw);}
+    else{
+      var before=histSets(merged[idx]),wasFinished=merged[idx].status==="finished";
+      merged[idx]=mergeWorkoutRecords(merged[idx],lw);
+      if(histSets(merged[idx])>before||(merged[idx].status==="finished"&&!wasFinished))toPush.push(merged[idx]);
+    }
+  });
+  sortNewestFirst(merged);
+  return {merged:merged,toPush:toPush};
+}
+function mergeById(localList,fbList){
+  /* Cardio and body weight are write-once: match by id only. */
+  var merged=fbList.slice(),toPush=[],fbIds={};
+  fbList.forEach(function(r){if(r.id)fbIds[r.id]=true;});
+  localList.forEach(function(lr){
+    if(!lr.id||!fbIds[lr.id]){merged.unshift(lr);toPush.push(lr);}
+  });
+  sortNewestFirst(merged);
+  return {merged:merged,toPush:toPush};
+}
+function mergeLocalWithFirebase(data){
+  var localWorkouts=localWorkoutList({workouts:HISTORY,inProgress:state.workout?workoutRecordFromState(state.workout.status||"in-progress"):null});
+  var w=mergeWorkoutLists(localWorkouts,data.workouts||[]);
+  var c=mergeById(CARDIO_HISTORY,data.cardio||[]);
+  var b=mergeById(BODY_WEIGHTS,data.bodyWeights||[]);
+  return {workouts:w.merged,workoutsToPush:w.toPush,cardio:c.merged,cardioToPush:c.toPush,bodyWeights:b.merged,bodyToPush:b.toPush};
+}
+function pushWorkoutToFirebase(rec){
+  if(!firebaseDb||!firebaseUid)return Promise.resolve();
+  var ref=rec.id?userRef().collection("workouts").doc(rec.id):userRef().collection("workouts").doc();
+  rec.id=ref.id;
+  return ref.set(workoutDocData(rec)).then(function(){state.sync="ready";}).catch(function(err){console.error("Lift Log workout sync failed",err);});
+}
+function pushCardioToFirebase(rec){
+  if(!firebaseDb||!firebaseUid)return Promise.resolve();
+  var ref=rec.id?userRef().collection("cardio").doc(rec.id):userRef().collection("cardio").doc();
+  rec.id=ref.id;
+  return ref.set(cardioDocData(rec)).catch(function(err){console.error("Lift Log cardio sync failed",err);});
+}
+function pushBodyWeightToFirebase(rec){
+  if(!firebaseDb||!firebaseUid)return Promise.resolve();
+  var ref=rec.id?userRef().collection("bodyWeights").doc(rec.id):userRef().collection("bodyWeights").doc();
+  rec.id=ref.id;
+  return ref.set(bodyWeightDocData(rec)).catch(function(err){console.error("Lift Log body weight sync failed",err);});
+}
+function pushPhaseToFirebase(){
+  if(!firebaseDb||!firebaseUid)return Promise.resolve();
+  return userRef().collection("meta").doc("state").set({phase:{number:phaseState.number,startISO:phaseState.startISO,snoozedUntilISO:phaseState.snoozedUntilISO||null},updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).then(function(){phaseDirtyLocal=false;writeLocal();}).catch(function(err){console.error("Lift Log phase sync failed",err);});
+}
+function syncLocalToFirebase(merged){
+  /* Push every local-only change to Firebase, then clear the tombstones. */
+  var chain=Promise.resolve();
+  merged.workoutsToPush.forEach(function(rec){chain=chain.then(function(){return pushWorkoutToFirebase(rec);});});
+  merged.cardioToPush.forEach(function(rec){chain=chain.then(function(){return pushCardioToFirebase(rec);});});
+  merged.bodyToPush.forEach(function(rec){chain=chain.then(function(){return pushBodyWeightToFirebase(rec);});});
+  deletedWorkoutIds.slice().forEach(function(id){
+    chain=chain.then(function(){return userRef().collection("workouts").doc(id).delete().catch(function(){return null;});});
+  });
+  chain=chain.then(function(){
+    if(deletedWorkoutIds.length){deletedWorkoutIds=[];writeLocal();}
+    if(phaseDirtyLocal)return pushPhaseToFirebase();
+    return null;
+  });
+  return chain.catch(function(err){console.error("Lift Log sync failed",err);});
+}
+/* Prefer the copy on this phone over the seed history: the seed is only a
+   starting point, but the local copy holds his real logged workouts. */
+(function(){
+  var d=readLocal();
+  if(d){
+    if(Array.isArray(d.workouts)&&d.workouts.length)HISTORY=localWorkoutList(d);
+    if(Array.isArray(d.cardio)&&d.cardio.length)CARDIO_HISTORY=d.cardio;
+    if(Array.isArray(d.bodyWeights)&&d.bodyWeights.length)BODY_WEIGHTS=d.bodyWeights;
+    if(d.phase&&d.phase.number)phaseState={number:Number(d.phase.number)||1,startISO:String(d.phase.startISO||"2026-11-30"),snoozedUntilISO:d.phase.snoozedUntilISO||null};
+    if(Array.isArray(d.deletedWorkoutIds))deletedWorkoutIds=d.deletedWorkoutIds;
+    if(d.phaseDirtyLocal)phaseDirtyLocal=true;
+    sortNewestFirst(HISTORY);sortNewestFirst(CARDIO_HISTORY);sortNewestFirst(BODY_WEIGHTS);
+  }
+  writeLocal();
+})();
 function restFor(ex){return ex&&restBy[ex.name]!==undefined?restBy[ex.name]:(ex&&ex.reps<=8?150:90);}
 function restRemainingSec(){
   if(restPaused!==null)return Math.ceil(restPaused/1000);
@@ -327,7 +504,7 @@ function phaseInfo(){var el=phaseWeeksElapsed();var focus=["Learn the weights","
 function phaseSnoozed(){return !!(phaseState.snoozedUntilISO&&dateISOOf(today)<phaseState.snoozedUntilISO);}
 function phaseSuggestionDue(){return phaseWeeksElapsed()>=PHASE_SUGGEST_AFTER_WEEKS&&!phaseSnoozed();}
 function currentWeek(){return phaseState.number>=2?WEEK2:WEEK;}
-function savePhaseState(){if(!firebaseDb||!firebaseUid)return Promise.resolve();return waitForFirebase().then(function(){return userRef().collection("meta").doc("state").set({phase:{number:phaseState.number,startISO:phaseState.startISO,snoozedUntilISO:phaseState.snoozedUntilISO||null},updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}).catch(function(err){console.error("Lift Log phase save failed",err);});}
+function savePhaseState(){if(!firebaseDb||!firebaseUid){phaseDirtyLocal=true;writeLocal();return Promise.resolve();}return waitForFirebase().then(function(){return userRef().collection("meta").doc("state").set({phase:{number:phaseState.number,startISO:phaseState.startISO,snoozedUntilISO:phaseState.snoozedUntilISO||null},updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}).then(function(){phaseDirtyLocal=false;writeLocal();}).catch(function(err){phaseDirtyLocal=true;writeLocal();console.error("Lift Log phase save failed",err);});}
 function cardioToday(){
   var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null;
   if(!plan)return{type:"Easy Walk",minutes:30,intensity:"easy",detail:"Easy pace. You can talk the whole time."};
@@ -345,7 +522,7 @@ function renderNav(){
     return '<button data-tab="'+t[0]+'"'+(state.tab===t[0]?' aria-current="page"':'')+'>'+t[1]+"</button>";
   }).join("");
   Array.prototype.forEach.call(document.querySelectorAll("#nav button"),function(b){
-    b.onclick=function(){state.tab=b.getAttribute("data-tab");state.viewing=null;render();window.scrollTo(0,0);};
+    b.onclick=function(){state.tab=b.getAttribute("data-tab");if(state.tab==="coach")state.journalOpen=false;state.viewing=null;render();window.scrollTo(0,0);};
   });
 }
 function render(){
@@ -640,7 +817,7 @@ function saveViewing(){
     return saveWorkoutRecord(record).then(function(){
       state.sync="ready";
     }).catch(function(err){
-      state.sync="error";console.error("Lift Log past-workout save failed",err);
+      state.sync=localAvailable?"local":"error";console.error("Lift Log past-workout save failed",err);
       toast("Could not save that change — check your connection.");
     });
   }
@@ -1227,10 +1404,11 @@ function bind(){
     state.keepW="";
     startRest(loggedEx);
     render();toast("Saving set…");
+    writeLocal();
     queueWorkoutSave("in-progress").then(function(){
-      toast("Set logged and saved. Nice work!");
+      toast(state.sync==="local"?"Set logged and saved on this phone. Nice work!":"Set logged and saved. Nice work!");
     }).catch(function(err){
-      state.sync="error";console.error("Lift Log set save failed",err);
+      state.sync=localAvailable?"local":"error";console.error("Lift Log set save failed",err);
       toast("Set not saved — check your connection, then log or finish again.");
     });
   };
@@ -1267,9 +1445,10 @@ function bind(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-del]"),function(b){
     b.onclick=function(){
       state.workout.exercises[state.openEx].logged.splice(Number(b.getAttribute("data-del")),1);render();
-      queueWorkoutSave("in-progress").then(function(){toast("Set removed and saved");})
+      writeLocal();
+      queueWorkoutSave("in-progress").then(function(){toast(state.sync==="local"?"Set removed and saved on this phone":"Set removed and saved");})
       .catch(function(err){
-        state.sync="error";console.error("Lift Log set delete save failed",err);
+        state.sync=localAvailable?"local":"error";console.error("Lift Log set delete save failed",err);
         toast("Could not save that change — check your connection.");
       });
     };
@@ -1297,9 +1476,9 @@ function bind(){
     }
     saving.workout=true;fin.disabled=true;fin.textContent="Saving…";
     queueWorkoutSave("finished").then(function(){
-      saving.workout=false;state.workout=null;state.tab="cardio";toast("Workout saved. Great job!");render();window.scrollTo(0,0);
+      saving.workout=false;state.workout=null;state.tab="cardio";toast(state.sync==="local"?"Workout saved on this phone. Great job!":"Workout saved. Great job!");render();window.scrollTo(0,0);
     }).catch(function(err){
-      saving.workout=false;fin.disabled=false;fin.textContent="Finish workout";state.sync="error";
+      saving.workout=false;fin.disabled=false;fin.textContent="Finish workout";state.sync=localAvailable?"local":"error";
       console.error("Lift Log workout save failed",err);
       toast("Could not save. Check your connection and tap Finish again.");
     });
@@ -1323,9 +1502,9 @@ function bind(){
       intensity:document.getElementById("c-int").value,detail:"",source:"app"};
     saving.cardio=true;cl.disabled=true;cl.textContent="Saving…";
     saveCardioRecord(record).then(function(){
-      saving.cardio=false;toast("Cardio saved. Great job!");render();
+      saving.cardio=false;toast(state.sync==="local"?"Cardio saved on this phone. Great job!":"Cardio saved. Great job!");render();
     }).catch(function(err){
-      saving.cardio=false;cl.disabled=false;cl.textContent="❤️ Log cardio";state.sync="error";
+      saving.cardio=false;cl.disabled=false;cl.textContent="❤️ Log cardio";state.sync=localAvailable?"local":"error";
       console.error("Lift Log cardio save failed",err);
       toast("Could not save. Check your connection and try again.");
     });
@@ -1339,9 +1518,9 @@ function bind(){
     var record={d:dateLabelOf(now,false),dateISO:dateISOOf(now),sortAt:now.getTime(),lb:lb,source:"app"};
     saving.weight=true;bw.disabled=true;bw.textContent="Saving…";
     saveBodyWeightRecord(record).then(function(){
-      saving.weight=false;state.bodyWeight="";toast("Weight saved");render();
+      saving.weight=false;state.bodyWeight="";toast(state.sync==="local"?"Weight saved on this phone":"Weight saved");render();
     }).catch(function(err){
-      saving.weight=false;bw.disabled=false;bw.textContent="Save";state.sync="error";
+      saving.weight=false;bw.disabled=false;bw.textContent="Save";state.sync=localAvailable?"local":"error";
       console.error("Lift Log body weight save failed",err);
       toast("Could not save. Check your connection and try again.");
     });
@@ -1435,6 +1614,7 @@ var saving={workout:false,cardio:false,weight:false};
 
 function syncText(){
   if(state.sync==="ready")return "Saved to Firebase. Your history loads from there.";
+  if(state.sync==="local")return "Saved on this phone. Will sync when you're back online.";
   if(state.sync==="error")return "Firebase could not connect. Showing the history copy on this page. New logs will not save until it connects.";
   return "Connecting to Firebase…";
 }
@@ -1553,6 +1733,7 @@ function loadScript(src){
   });
 }
 function loadFirebaseSdk(){
+  if(window.firebase&&window.firebase.firestore&&window.firebase.auth)return Promise.resolve();
   var base="https://www.gstatic.com/firebasejs/10.12.2/";
   return loadScript(base+"firebase-app-compat.js")
     .then(function(){return loadScript(base+"firebase-auth-compat.js");})
@@ -1645,7 +1826,20 @@ function renderAfterSync(){
   if(state.workout||typing)return;
   render();
 }
+var firebaseInitInFlight=false,firebaseRetryTimer=null;
+function scheduleFirebaseRetry(delayMs){
+  if(state.sync==="ready")return;
+  if(firebaseRetryTimer)clearTimeout(firebaseRetryTimer);
+  firebaseRetryTimer=setTimeout(function(){
+    firebaseRetryTimer=null;
+    if(state.sync==="ready")return;
+    if(firebaseInitInFlight){scheduleFirebaseRetry(10000);return;}
+    initFirebase();
+  },delayMs||30000);
+}
 function initFirebase(){
+  if(firebaseInitInFlight)return;
+  firebaseInitInFlight=true;
   state.sync="connecting";
   firebaseAuthReady=loadFirebaseSdk().then(function(){
     if(!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
@@ -1658,21 +1852,33 @@ function initFirebase(){
   firebaseHistoryReady=firebaseAuthReady.then(function(){
     return seedAndLoadFirestore(true);
   }).then(function(data){
-    HISTORY=data.workouts;
-    CARDIO_HISTORY=data.cardio;
-    BODY_WEIGHTS=data.bodyWeights;
+    /* Firebase is the cloud source of truth, but the copy on this phone
+       may hold sets Firebase never saw — merge, keeping the fuller
+       version of each workout, then push the local-only changes up. */
+    var merged=mergeLocalWithFirebase(data);
+    HISTORY=merged.workouts;
+    CARDIO_HISTORY=merged.cardio;
+    BODY_WEIGHTS=merged.bodyWeights;
     if(data.phase&&data.phase.number){
       phaseState={number:Number(data.phase.number)||1,startISO:String(data.phase.startISO||"2026-11-30"),snoozedUntilISO:data.phase.snoozedUntilISO||null};
+      phaseDirtyLocal=false;
     }else{
-      savePhaseState();
+      /* No phase in Firebase yet (fresh user): push the local one on sync. */
+      phaseDirtyLocal=true;
     }
     state.sync="ready";
-    if(adoptInProgressIntoState())render();else renderAfterSync();
-    return data;
+    firebaseInitInFlight=false;
+    writeLocal();
+    return syncLocalToFirebase(merged).then(function(){
+      if(adoptInProgressIntoState())render();else renderAfterSync();
+      return data;
+    });
   }).catch(function(err){
-    state.sync="error";
+    firebaseInitInFlight=false;
+    state.sync=localAvailable?"local":"error";
     console.error("Lift Log Firebase sync failed",err);
     renderAfterSync();
+    scheduleFirebaseRetry();
     throw err;
   });
   firebaseHistoryReady.catch(function(){});
@@ -1683,24 +1889,39 @@ function waitForFirebase(){
   return historyWait.then(function(){return firebaseAuthReady;});
 }
 function saveWorkoutRecord(record){
+  /* Local-first: the record is safe on this phone even if Firebase is
+     down. The Firebase write follows; if it fails, the sync state goes
+     to "local" and the record is pushed up on the next reconnect. */
+  upsertWorkoutLocal(record);
+  writeLocal();
   return waitForFirebase().then(function(){
     var ref=record.id?userRef().collection("workouts").doc(record.id):userRef().collection("workouts").doc();
     record.id=ref.id;
     return ref.set(workoutDocData(record));
   }).then(function(){
-    var found=false;
-    HISTORY=HISTORY.map(function(w){if(w.id===record.id){found=true;return record;}return w;});
-    if(!found)HISTORY.unshift(record);
-    sortNewestFirst(HISTORY);
+    upsertWorkoutLocal(record);
+    writeLocal();
     state.sync="ready";
+  }).catch(function(err){
+    state.sync=localAvailable?"local":"error";
+    scheduleFirebaseRetry();
+    return null;
   });
 }
 function deleteWorkoutRecord(id){
+  HISTORY=HISTORY.filter(function(w){return w.id!==id;});
+  if(deletedWorkoutIds.indexOf(id)<0)deletedWorkoutIds.push(id);
+  writeLocal();
   return waitForFirebase().then(function(){
     return userRef().collection("workouts").doc(id).delete();
   }).then(function(){
-    HISTORY=HISTORY.filter(function(w){return w.id!==id;});
+    deletedWorkoutIds=deletedWorkoutIds.filter(function(x){return x!==id;});
+    writeLocal();
     state.sync="ready";
+  }).catch(function(err){
+    state.sync=localAvailable?"local":"error";
+    scheduleFirebaseRetry();
+    return null;
   });
 }
 /* Every logged set is written to Firestore right away (not only on
@@ -1720,11 +1941,18 @@ function queueWorkoutSave(status){
   var record=workoutRecordFromState(status);
   function run(){
     if(!record.ex.length){
-      if(!record.id)return Promise.resolve();
-      return deleteWorkoutRecord(record.id).then(function(){
-        if(state.workout&&state.workout.id===record.id)state.workout.id=null;
-      });
+      /* Nothing logged: drop the local copy (and the cloud copy, if it
+         was saved before and Firebase is reachable). */
+      var delId=removeWorkoutLocal(record);
+      writeLocal();
+      if(!delId)return Promise.resolve();
+      return waitForFirebase().then(function(){return deleteWorkoutRecord(delId);}).then(function(){
+        if(state.workout&&state.workout.id===delId)state.workout.id=null;
+      }).catch(function(){return null;});
     }
+    /* Local-first: the set is on this phone right away. */
+    upsertWorkoutLocal(record);
+    writeLocal();
     return waitForFirebase().then(function(){
       if(!record.id){
         /* Adopt today's in-progress doc for this workout if one exists
@@ -1732,7 +1960,7 @@ function queueWorkoutSave(status){
            its sets so nothing already saved is overwritten. */
         var prior=null;
         HISTORY.forEach(function(w){
-          if(!prior&&w.status==="in-progress"&&w.t===record.t&&w.dateISO===record.dateISO)prior=w;
+          if(!prior&&w!==record&&w.status==="in-progress"&&w.t===record.t&&w.dateISO===record.dateISO)prior=w;
         });
         if(prior){
           record.id=prior.id;record.sortAt=prior.sortAt||record.sortAt;
@@ -1747,6 +1975,13 @@ function queueWorkoutSave(status){
       return saveWorkoutRecord(record);
     }).then(function(){
       if(state.workout&&state.workout.title===record.t)state.workout.id=record.id;
+      state.sync="ready";
+    }).catch(function(err){
+      /* Firebase unreachable — the set is safe on this phone; it syncs
+         when the connection comes back. */
+      state.sync=localAvailable?"local":"error";
+      scheduleFirebaseRetry();
+      return null;
     });
   }
   workoutSaveChain=workoutSaveChain.then(run,run);
@@ -1769,25 +2004,35 @@ function adoptInProgressIntoState(){
   return true;
 }
 function saveCardioRecord(record){
+  if(!record.id)record.id="local-c-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  CARDIO_HISTORY.unshift(record);
+  sortNewestFirst(CARDIO_HISTORY);
+  writeLocal();
   return waitForFirebase().then(function(){
-    var ref=userRef().collection("cardio").doc();
-    record.id=ref.id;
+    var ref=userRef().collection("cardio").doc(record.id);
     return ref.set(cardioDocData(record));
   }).then(function(){
-    CARDIO_HISTORY.unshift(record);
-    sortNewestFirst(CARDIO_HISTORY);
     state.sync="ready";
+  }).catch(function(err){
+    state.sync=localAvailable?"local":"error";
+    scheduleFirebaseRetry();
+    return null;
   });
 }
 function saveBodyWeightRecord(record){
+  if(!record.id)record.id="local-w-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  BODY_WEIGHTS.unshift(record);
+  sortNewestFirst(BODY_WEIGHTS);
+  writeLocal();
   return waitForFirebase().then(function(){
-    var ref=userRef().collection("bodyWeights").doc();
-    record.id=ref.id;
+    var ref=userRef().collection("bodyWeights").doc(record.id);
     return ref.set(bodyWeightDocData(record));
   }).then(function(){
-    BODY_WEIGHTS.unshift(record);
-    sortNewestFirst(BODY_WEIGHTS);
     state.sync="ready";
+  }).catch(function(err){
+    state.sync=localAvailable?"local":"error";
+    scheduleFirebaseRetry();
+    return null;
   });
 }
 document.getElementById("favicon").href=document.getElementById("brand-logo").src;
@@ -1800,6 +2045,11 @@ if(rpl)rpl.onclick=function(){adjustRest(15);};
 var rsk=document.getElementById("rest-skip");
 if(rsk)rsk.onclick=function(){skipRest();};
 setInterval(paintRest,250);
+/* If Firebase is down, keep retrying in the background — when the network
+   comes back (gym WiFi → cellular, or the tab comes forward), it
+   reconnects and syncs the sets saved on this phone. */
+window.addEventListener("online",function(){scheduleFirebaseRetry(2000);});
+document.addEventListener("visibilitychange",function(){if(!document.hidden)scheduleFirebaseRetry(2000);});
 render();
 initFirebase();
 </script>
