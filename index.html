@@ -72,6 +72,10 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .sync{margin:4px 0 0;color:var(--mute)} .sync.err{color:#FF8FA5}
 .chip{background:var(--card);border:1.5px solid var(--acc);color:var(--acc);border-radius:99px;padding:8px 17px;min-height:48px}
 .phase-next{background:var(--grad);color:var(--accink);font-weight:700;font-size:16px;border-radius:12px;padding:10px 16px;white-space:nowrap;flex:none}
+.keepawake{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 18px;margin-bottom:14px;min-height:56px;font-size:17px;font-weight:700;color:inherit;text-align:left}
+.keepawake .ka-state{font-size:15px;font-weight:700;color:var(--mute);background:rgba(127,127,127,.25);border-radius:99px;padding:6px 14px;white-space:nowrap;flex:none}
+.keepawake.on{border-color:var(--acc)}
+.keepawake.on .ka-state{background:var(--grad);color:var(--accink)}
 .chip.on{background:var(--acc);color:var(--accink)}
 .chips{display:flex;flex-wrap:wrap;gap:10px}
 .strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:16px}
@@ -271,7 +275,7 @@ HISTORY.forEach(function(w,i){
 });
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c,i){var dt=parseDateLabel(c[0]);return{id:"seed-cardio-"+dateISOOf(dt)+"-"+slugify(c[1]),d:c[0],dateISO:dateISOOf(dt),sortAt:dt.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};});
 var BODY_WEIGHTS=[{id:"seed-body-weight-2026-12-04",d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
-var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,
+var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,keepAwake:false,
   bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:false,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
@@ -558,6 +562,43 @@ function pauseRest(){
   paintRest();
 }
 function skipRest(){restEnd=0;restPaused=null;paintRest();}
+/* Keep screen awake (Wake Lock API): a toggle in the workout view lets
+   Soroush choose each workout whether the screen stays on, so the rest
+   timer stays visible and the beep can fire. Default off, never persisted
+   across workouts. If the browser has no Wake Lock support the toggle is
+   hidden. The lock is released by the system when the page hides; it is
+   re-requested when the page is visible again while the toggle is on. */
+var wakeSentinel=null;
+function wakeLockSupported(){try{return "wakeLock" in navigator&&!!navigator.wakeLock&&typeof navigator.wakeLock.request==="function";}catch(e){return false;}}
+function requestWakeLock(){
+  if(!wakeLockSupported()||wakeSentinel)return;
+  try{
+    var p=navigator.wakeLock.request("screen");
+    if(p&&typeof p.then==="function"){
+      p.then(function(s){
+        if(!state.keepAwake||!state.workout){try{if(s)s.release();}catch(e){}return;}
+        wakeSentinel=s;
+        try{if(s&&s.addEventListener)s.addEventListener("release",function(){if(wakeSentinel===s)wakeSentinel=null;});}catch(e){}
+      }).catch(function(){
+        wakeSentinel=null;
+        if(state.keepAwake){state.keepAwake=false;toast("Keep screen awake isn't available right now");render();}
+      });
+    }
+  }catch(e){wakeSentinel=null;}
+}
+function releaseWakeLock(){
+  var s=wakeSentinel;wakeSentinel=null;
+  if(s){try{var r=s.release();if(r&&typeof r.catch==="function")r.catch(function(){});}catch(e){}}
+}
+function setKeepAwake(on){
+  state.keepAwake=!!on&&wakeLockSupported();
+  if(state.keepAwake)requestWakeLock();else releaseWakeLock();
+  render();
+}
+function clearKeepAwake(){state.keepAwake=false;releaseWakeLock();}
+document.addEventListener("visibilitychange",function(){
+  if(!document.hidden&&state.keepAwake&&state.workout&&!wakeSentinel)requestWakeLock();
+});
 
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function planIndex(wd){if(state.restDays.indexOf(wd)>=0)return -1;var k=0;for(var i=0;i<7;i++){if(state.restDays.indexOf(i)>=0)continue;if(i===wd)return k<6?k:-1;k++;}return -1;}
@@ -753,6 +794,9 @@ function workoutHtml(){
   "<h1 style='margin-top:14px'>"+esc(w.title)+"</h1><p class='sub'>One exercise at a time. You've got this.</p>"+
   '<section class="card"><div class="row"><b>'+done+" of "+target+' sets</b><span class="mute small">'+(target?Math.round(done/target*100):0)+'%</span></div>'+
   '<div class="pbar"><i style="width:'+(target?done/target*100:0)+'%"></i></div></section>';
+  if(wakeLockSupported()){
+    h+='<button class="keepawake'+(state.keepAwake?" on":"")+'" id="keep-awake" type="button" aria-pressed="'+(state.keepAwake?"true":"false")+'"><span>Keep screen awake</span><span class="ka-state">'+(state.keepAwake?"On":"Off")+'</span></button>';
+  }
   w.exercises.forEach(function(ex,i){
     var isDone=ex.logged.length>=ex.sets;
     if(state.openEx===i){
@@ -912,7 +956,7 @@ function resumeWorkout(w){
   }
   state.viewing=null;
   state.workout={id:w.id||null,title:w.t,dateISO:w.dateISO,sortAt:w.sortAt||new Date().getTime(),exercises:exs};
-  state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";render();window.scrollTo(0,0);
+  state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
   toast("Picked up where you left off — your sets are saved");
   return true;
 }
@@ -1607,7 +1651,7 @@ function bind(){
       if(e[0]===ex.name)ex.logged=e[1].map(function(s){return{w:s[0],r:s[1]};});
     });});
     state.workout={id:prior?prior.id:null,title:plan.title,dateISO:iso,sortAt:prior?prior.sortAt:now.getTime(),exercises:exs};
-    state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";render();window.scrollTo(0,0);
+    state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
     if(prior)toast("Picked up where you left off — your sets are saved");
   };
   var rw=document.getElementById("resume");
@@ -1617,7 +1661,9 @@ function bind(){
   var ur=document.getElementById("undo-rest");
   if(ur)ur.onclick=function(){state.restDays=state.restDays.filter(function(d){return d!==state.selected;});toast("Back to training");render();};
   var back=document.getElementById("back");
-  if(back)back.onclick=function(){state.workout=null;render();};
+  if(back)back.onclick=function(){clearKeepAwake();state.workout=null;render();};
+  var ka=document.getElementById("keep-awake");
+  if(ka)ka.onclick=function(){setKeepAwake(!state.keepAwake);};
   var vb=document.getElementById("view-back");
   if(vb)vb.onclick=function(){state.viewing=null;render();};
   var vd=document.getElementById("view-done");
@@ -1803,7 +1849,7 @@ function bind(){
     state.workout.exercises.forEach(function(ex){total+=ex.logged.length;});
     if(!total){
       var wid=state.workout.id;
-      state.workout=null;state.tab="plan";render();window.scrollTo(0,0);
+      clearKeepAwake();state.workout=null;state.tab="plan";render();window.scrollTo(0,0);
       toast("No sets logged — nothing to save");
       if(wid)deleteWorkoutRecord(wid).then(function(){render();}).catch(function(err){
         console.error("Lift Log empty-workout cleanup failed",err);
@@ -1812,7 +1858,7 @@ function bind(){
     }
     saving.workout=true;fin.disabled=true;fin.textContent="Saving…";
     queueWorkoutSave("finished").then(function(){
-      saving.workout=false;state.workout=null;state.tab="cardio";toast(state.sync==="local"?"Workout saved on this phone. Great job!":"Workout saved. Great job!");render();window.scrollTo(0,0);
+      saving.workout=false;clearKeepAwake();state.workout=null;state.tab="cardio";toast(state.sync==="local"?"Workout saved on this phone. Great job!":"Workout saved. Great job!");render();window.scrollTo(0,0);
     }).catch(function(err){
       saving.workout=false;fin.disabled=false;fin.textContent="Finish workout";state.sync=localAvailable?"local":"error";
       console.error("Lift Log workout save failed",err);
