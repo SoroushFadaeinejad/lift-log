@@ -125,6 +125,8 @@ textarea{width:100%;font:600 17px Barlow,system-ui,sans-serif;min-height:96px;pa
 textarea:focus{border-color:var(--acc)}
 .preview-wrap summary{cursor:pointer;font-weight:700;color:var(--acc);min-height:48px;display:flex;align-items:center}
 .preview{white-space:pre-wrap;overflow-wrap:break-word;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;margin:0;font:500 13px/1.5 ui-monospace,Menlo,monospace;color:var(--mute);max-height:320px;overflow:auto}
+.trainer-answer{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.trainer-answer .answer-text{white-space:pre-wrap;font-size:16px;line-height:1.5;margin:6px 0 0}
 .phase-list{list-style:none;margin:12px 0 0;padding:0}
 .phase-list li{padding:9px 0;border-top:1px solid var(--line);font-size:15px}
 .phase-list .was{color:var(--mute);text-decoration:line-through}
@@ -225,7 +227,7 @@ HISTORY.forEach(function(w,i){
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c){return{d:c[0],type:c[1],minutes:c[2],intensity:c[3],detail:c[4]};});
 var BODY_WEIGHTS=[{d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
 var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,showForm:false,phasePreview:false,
-  bodyWeight:"",aiQ:"",cardioSec:0,cardioRunning:false,journalOpen:true,sync:"connecting"};
+  bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:true,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
    "Use this phase". phaseState persists in Firestore meta/state and falls
@@ -744,6 +746,109 @@ function aiText(q){
   lines.push(bodyWeightText());
   return lines.join("\n");
 }
+/* Answering trainer: replies in the app from the user's real data.
+   Never guesses his age. Weight is read live from BODY_WEIGHTS. */
+function weekDayStatus(){
+  var week=currentWeek(),out=[];
+  for(var i=0;i<7;i++){
+    var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+(i-dow));
+    var pi=planIndex(i);
+    var label=DAY_SHORT[i]+" "+MONTH_SHORT[d.getMonth()]+" "+d.getDate();
+    if(pi<0){out.push({day:DAY_SHORT[i],label:label,title:"Rest day",status:"rest",sets:0});continue;}
+    var plan=week[pi];
+    var done=completedForDateISO(dateISOOf(d));
+    var st=done?"done":(i<dow?"skipped":(i===dow?"today":"upcoming"));
+    out.push({day:DAY_SHORT[i],label:label,title:plan?plan.title:"Workout",status:st,sets:done?histSets(done):0});
+  }
+  return out;
+}
+function weekFeedbackText(){
+  var days=weekDayStatus();
+  var done=days.filter(function(d){return d.status==="done";});
+  var skipped=days.filter(function(d){return d.status==="skipped";});
+  var lines=[];
+  if(done.length===0&&skipped.length===0)lines.push("Nothing logged yet this week. Today is your chance to start it.");
+  else if(skipped.length===0)lines.push("No missed workouts this week. You did "+done.length+" workout"+(done.length===1?"":"s")+" so far — keep it going.");
+  else lines.push("You missed "+skipped.map(function(d){return d.day+" ("+d.title+")";}).join(", ")+". That breaks the week, so make it up.");
+  if(done.length)lines.push("Going well: "+done.map(function(d){return d.day+" "+d.title+" ("+d.sets+" sets)";}).join(", ")+".");
+  if(skipped.length)lines.push("Make it up: do the missed session on Saturday, your rest day, or add its main lift to your next matching day. Do not let one missed day turn into two.");
+  var td=days[dow];
+  if(td.status==="today")lines.push("Today: "+td.title+" — not done yet. Go get it.");
+  else if(td.status==="done")lines.push("Today: "+td.title+" — done. Nice work.");
+  else if(td.status==="rest")lines.push("Today is your rest day. Recovery counts too.");
+  var next=days.filter(function(d){return d.status==="upcoming";})[0];
+  if(next)lines.push("Next: "+next.day+" "+next.title+".");
+  lines.push("Focus: hit your protein (135–170 g) and sleep 7–9 hours. That is what builds the muscle.");
+  return lines.join("\n");
+}
+function greetingText(){
+  var days=weekDayStatus();
+  var done=days.filter(function(d){return d.status==="done";});
+  var skipped=days.filter(function(d){return d.status==="skipped";});
+  var td=days[dow];
+  var lines=["Hey! Good to see you."];
+  if(done.length)lines.push("This week so far: "+done.map(function(d){return d.day+" "+d.title+" ("+d.sets+" sets)";}).join(", ")+".");
+  else lines.push("Nothing logged yet this week.");
+  if(skipped.length)lines.push("Heads up — you missed "+skipped.map(function(d){return d.day;}).join(", ")+".");
+  if(td.status==="today")lines.push("Today: "+td.title+" — not done yet.");
+  else if(td.status==="done")lines.push("Today: "+td.title+" — done. Nice work.");
+  else lines.push("Today is your rest day.");
+  lines.push("Ask me anything — your weights, what to do today, or how your week is going.");
+  return lines.join("\n");
+}
+function todayText(){
+  var idx=planIndex(dow),plan=idx>=0?currentWeek()[idx]:null;
+  var ct=cardioToday();
+  var td=weekDayStatus()[dow];
+  var lines=[];
+  if(!plan){
+    lines.push("Today is your rest day. Easy walk if you feel like it.");
+    var nx=weekDayStatus().filter(function(d){return d.status==="upcoming";})[0];
+    if(nx)lines.push("Next: "+nx.day+" "+nx.title+".");
+    return lines.join("\n");
+  }
+  if(td.status==="done")lines.push("Today's "+plan.title+" is done — "+td.sets+" sets. Nice work.");
+  else lines.push("Today: "+plan.title+".");
+  var exs=[];
+  plan.groups.forEach(function(g){g.exercises.forEach(function(e){exs.push(e.name+" "+e.sets+"x"+e.reps);});});
+  lines.push(exs.join(", ")+".");
+  lines.push("Aim for 8–12 good reps. Hit 12 on every set? Add 5 lb next time.");
+  lines.push("Cardio today: "+ct.type+", "+ct.minutes+" min ("+ct.intensity+").");
+  return lines.join("\n");
+}
+function skippedText(){
+  var skipped=weekDayStatus().filter(function(d){return d.status==="skipped";});
+  if(!skipped.length)return "No missed workouts this week. Good — keep it that way.";
+  return "You missed "+skipped.map(function(d){return d.day+" ("+d.title+")";}).join(", ")+". Make it up on Saturday, your rest day, or add the main lift to your next matching day. Do not let one missed day turn into two.";
+}
+function weightsText(){
+  return "Your latest weights — next weight in brackets:\n"+latestText();
+}
+function answerTrainer(q){
+  var raw=String(q||"").trim();
+  if(!raw)return weekFeedbackText();
+  var s=raw.toLowerCase().replace(/^(hi|hey|hello|yo|hiya)\b[,.!\s]*/,"");
+  if(!s)return greetingText();
+  if(/protein/.test(s))return "Protein target: 135–170 g a day. Spread it across your meals — around 30–40 g each meal works. That is what builds the muscle.";
+  if(/cardio/.test(s)){
+    var ct=cardioToday();
+    return "Cardio today: "+ct.type+", "+ct.minutes+" min ("+ct.intensity+"). "+(ct.detail||"");
+  }
+  if(/feedback|how (am|is) (i|my)|how('| i)s my week|how did i do|rate (me|my)|my week|doing so far/.test(s))return weekFeedbackText();
+  if(/skip|missed|miss\b/.test(s))return skippedText();
+  if(/today|what should i (do|train|lift)|workout today|what('| i)s (today|next)/.test(s))return todayText();
+  var le=latestExercises();
+  for(var i=0;i<le.length;i++){
+    var words=le[i].name.toLowerCase().split(" ");
+    var key=words.length>1?words.slice(-2).join(" "):words[0];
+    if(s.indexOf(key)>=0){
+      var e=le[i];
+      return e.name+" — last time ("+e.date+"): "+e.sets.map(setText).join(", ")+". Next: "+nextText(e.sets)+".";
+    }
+  }
+  if(/next weight|how much|add weight|heavier|go up|increase|should i (add|go)|next (set|lift)/.test(s))return weightsText();
+  return weekFeedbackText();
+}
 function backupText(){
   var months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   var stamp=DAY_NAMES[dow]+" "+months[today.getMonth()]+" "+today.getDate()+", "+today.getFullYear();
@@ -801,7 +906,9 @@ function copyText(text,done){
 function askHtml(){
   return '<section class="card"><h2>Ask the trainer</h2>'+
   '<label>Your question<textarea id="ai-q" placeholder="Example: Should I add weight to my hip thrust next time?">'+esc(state.aiQ)+"</textarea></label>"+
-  '<button class="btn wide" id="ai-copy" style="margin-top:12px">Copy question + my numbers</button>'+
+  '<button class="btn wide" id="ai-answer" style="margin-top:12px">Answer me here</button>'+
+  (state.trainerAnswer?'<div class="trainer-answer" id="trainer-answer-box"><p class="tip">Your trainer says</p><p class="answer-text">'+esc(state.trainerAnswer)+"</p></div>":"")+
+  '<button class="btn wide ghost" id="ai-copy">Copy question + my numbers</button>'+
   '<details class="preview-wrap" id="ai-preview-wrap"><summary>Preview what gets copied</summary>'+
   '<pre class="preview" id="ai-preview">'+esc(aiText(state.aiQ))+"</pre></details></section>";
 }
@@ -1075,6 +1182,12 @@ function bind(){
         },50);
       }
     });
+  };
+  var aia=document.getElementById("ai-answer");
+  if(aia)aia.onclick=function(){
+    var q=(document.getElementById("ai-q").value||"").trim();
+    state.trainerAnswer=answerTrainer(q);
+    render();
   };
   var bb=document.getElementById("backup-btn");
   if(bb)bb.onclick=function(){downloadBackup();toast("Backup file saved");};
