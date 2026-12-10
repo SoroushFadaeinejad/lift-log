@@ -396,6 +396,14 @@ function planHtml(){
   var ct=cardioToday();
   var doneSel=completedForDateISO(dayDateISO(state.selected));
   var h="<h1>Your week</h1><p class='sub'>Phase "+ph.phase+" · Week "+ph.week+" of 8 · "+esc(ph.focus)+"</p>"+noticeHtml();
+  var prog=inProgressWorkout();
+  if(prog){
+    var target=planTargetSets(prog.t),done=histSets(prog),isToday=prog.dateISO===dateISOOf(today);
+    h+='<section class="card"><div class="row"><div><h2>Workout in progress</h2>'+
+    '<p style="margin:4px 0 0"><b>'+esc(prog.t)+'</b>'+(isToday?"":" <span class='mute'>· "+esc(prog.d)+"</span>")+'</p>'+
+    '<p class="mute small" style="margin:4px 0 0">'+done+(target?" of "+target:"")+' sets · your sets are saved</p></div>'+
+    '<button class="btn" id="resume">Resume</button></div></section>';
+  }
   h+='<div class="strip" role="group" aria-label="Choose a day">';
   for(var i=0;i<7;i++){
     var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+(i-dow));
@@ -502,6 +510,64 @@ function openViewing(w){
     ex:w.ex.map(function(e){return[e[0],e[1].map(function(s){return[s[0],s[1]];})];}),
     source:w.source||"",status:w.status||"finished"};
   state.tab="plan";render();window.scrollTo(0,0);
+}
+/* Resume: an in-progress workout gets a visible "Workout in progress"
+   card on the Plan tab with a Resume button, like the original app.
+   Resume re-opens the existing in-progress document (same id, same
+   date) so logging keeps saving to it — never a duplicate. */
+function inProgressWorkout(){
+  var found=null;
+  HISTORY.forEach(function(w){
+    if(w.status==="in-progress"&&(!found||(w.sortAt||0)>(found.sortAt||0)))found=w;
+  });
+  return found;
+}
+function findPlanByTitle(title){
+  var found=null;
+  [WEEK,WEEK2].forEach(function(week){
+    week.forEach(function(day){if(!found&&day.title===title)found=day;});
+  });
+  return found;
+}
+function planTargetSets(title){
+  var plan=findPlanByTitle(title),n=0;
+  if(plan)plan.groups.forEach(function(g){g.exercises.forEach(function(ex){n+=ex.sets;});});
+  return n;
+}
+function weekdayOfISO(iso){
+  var p=String(iso||"").split("-");
+  if(p.length!==3)return -1;
+  return new Date(Number(p[0]),Number(p[1])-1,Number(p[2])).getDay();
+}
+function planForWorkout(w){
+  var wd=weekdayOfISO(w.dateISO),week=currentWeek();
+  if(wd>=0){
+    var idx=planIndex(wd);
+    if(idx>=0&&week[idx]&&week[idx].title===w.t)return week[idx];
+  }
+  return findPlanByTitle(w.t);
+}
+function resumeWorkout(w){
+  if(!w)return false;
+  var plan=planForWorkout(w),exs=[];
+  if(plan){
+    plan.groups.forEach(function(g){g.exercises.forEach(function(ex){
+      exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,logged:[]});
+    });});
+    exs.forEach(function(ex){w.ex.forEach(function(e){
+      if(e[0]===ex.name)ex.logged=e[1].map(function(s){return{w:s[0],r:s[1]};});
+    });});
+  }else{
+    w.ex.forEach(function(e){
+      var last=e[1][e[1].length-1];
+      exs.push({name:e[0],sets:e[1].length,reps:last?last[1]:10,note:"",logged:e[1].map(function(s){return{w:s[0],r:s[1]};})});
+    });
+  }
+  state.viewing=null;
+  state.workout={id:w.id||null,title:w.t,dateISO:w.dateISO,sortAt:w.sortAt||new Date().getTime(),exercises:exs};
+  state.openEx=0;state.showForm=false;render();window.scrollTo(0,0);
+  toast("Picked up where you left off — your sets are saved");
+  return true;
 }
 /* Past-workout edits: update the existing Firestore document (same id,
    same status) — never a new document. The local HISTORY entry is updated
@@ -761,6 +827,8 @@ function bind(){
     state.openEx=0;state.showForm=false;render();window.scrollTo(0,0);
     if(prior)toast("Picked up where you left off — your sets are saved");
   };
+  var rw=document.getElementById("resume");
+  if(rw)rw.onclick=function(){var w=inProgressWorkout();if(w)resumeWorkout(w);};
   var mr=document.getElementById("make-rest");
   if(mr)mr.onclick=function(){if(state.restDays.indexOf(state.selected)<0)state.restDays.push(state.selected);toast("Rest day set");render();};
   var ur=document.getElementById("undo-rest");
