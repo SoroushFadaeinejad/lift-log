@@ -52,6 +52,8 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .btn.ghost{background:transparent;border:2px solid var(--line);color:var(--ink)}
 .btn.wide{width:100%;margin-bottom:12px}
 .btn.fin{background:#F2F3FB;color:var(--accink);box-shadow:inset 0 0 0 2px var(--acc);width:100%;margin-top:8px;min-height:60px;font-size:19px}
+.btn:disabled{opacity:.65;cursor:wait}
+.sync{margin:4px 0 0;color:var(--mute)} .sync.err{color:#FF8FA5}
 .chip{background:var(--card);border:1.5px solid var(--acc);color:var(--acc);border-radius:99px;padding:8px 17px;min-height:48px}
 .chip.on{background:var(--acc);color:var(--accink)}
 .chips{display:flex;flex-wrap:wrap;gap:10px}
@@ -155,11 +157,14 @@ var WEEK=[
 var DAY_NAMES=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 var DAY_SHORT=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 var CARDIO_TYPES=["Stationary Cycling","StairMaster","Elliptical","Incline Treadmill Walk","Swimming","Easy Walk","Other cardio"];
-var HISTORY=[{"d":"Wed Dec 9, 2026","t":"Shoulders and arms","ex":[["Overhead Press",[[143,10],[165,10],[165,10],[165,10]]],["Lateral Raise",[[55,15],[55,15],[55,15],[55,15]]],["Rear Delt Fly",[[44,15],[44,15],[44,15]]],["Barbell Shrug",[[110,20],[154,12],[154,12]]],["Incline DB Curl",[[110,10],[110,10],[110,10]]],["Hammer Curl",[[132,12],[132,12],[132,12]]],["Triceps Dips",[[0,7],[0,8],[0,8]]],["Overhead Triceps Extension",[[88,12],[88,12],[88,12]]]]},{"d":"Tue Dec 8, 2026","t":"Glutes and legs","ex":[["Hip Thrust",[[463,10],[463,10],[463,10],[463,10]]],["Romanian Deadlift",[[154,10],[198,10],[198,10]]],["Cable Kickback",[[39,12],[39,12],[50,12]]],["Back Extension",[[254,12],[320,12],[320,12]]],["Squat",[[154,8],[198,8],[198,8],[198,8]]],["Leg Press",[[595,10],[595,10],[595,10]]],["Leg Curl",[[353,12],[353,12],[353,12],[353,12]]],["Calf Raise",[[419,12],[419,12],[419,12],[419,12]]]]},{"d":"Mon Dec 7, 2026","t":"Back and triceps","ex":[["Pull-Up",[[0,4],[0,4],[0,4],[0,3]]],["Barbell Row",[[143,10],[187,10],[187,10],[187,10]]],["DB Row",[[88,10],[88,10],[88,10]]],["Straight-Arm Pulldown",[[94,12],[110,12],[110,12]]],["Close-Grip Bench",[[132,8],[132,8],[132,8],[132,8]]],["Skull Crusher",[[110,10],[110,10],[110,10]]],["Triceps Pushdown",[[94,12],[94,12],[94,12]]],["DB Kickback",[[55,10],[55,12],[55,12]]]]},{"d":"Sun Dec 6, 2026","t":"Chest and biceps","ex":[["Bench Press",[[298,9],[298,10],[342,8],[342,8]]],["Incline DB Press",[[154,10],[154,10],[176,10],[176,10]]],["Machine Chest Press",[[231,10],[231,10],[243,10]]],["DB Flyes",[[77,12],[77,12],[77,12]]],["Biceps Curl",[[187,10],[187,10],[187,10],[187,10]]],["Preacher Curl",[[110,10],[110,10],[154,7]]],["Hammer Curl",[[132,10],[132,10],[132,10]]],["Cable Curl",[[94,12],[94,12]]]]},{"d":"Fri Dec 4, 2026","t":"Glutes and legs","ex":[["Bulgarian Split Squat",[[99,10],[99,10],[99,10],[99,10]]],["Hip Thrust",[[353,12],[353,12],[463,12]]],["Hip Abduction",[[320,15],[353,15],[353,15]]],["Step-Up",[[88,10],[88,10],[99,10]]],["Hack Squat",[[198,10],[154,10],[154,10],[154,10]]],["Leg Extension",[[254,12],[254,12],[254,12]]],["Lying Leg Curl",[[220,12],[254,12],[254,12]]],["Seated Calf Raise",[[110,20],[198,15],[198,15],[198,15]]]]},{"d":"Thu Dec 3, 2026","t":"Chest and back","ex":[["Incline Bench Press",[[298,12],[298,12],[342,9],[342,9]]],["DB Bench Press",[[243,9],[243,10],[243,10],[243,10]]],["Cable Fly",[[73,15],[73,15],[73,15]]],["Push-Up",[[0,11],[0,12],[0,10]]],["Lat Pulldown",[[110,10],[110,10],[110,10],[110,10]]],["Cable Row",[[132,10],[132,10],[132,10],[132,10]]],["DB Row",[[77,12],[77,12],[77,12]]],["Face Pull",[[39,15],[39,15],[39,15]]]]},{"d":"Wed Dec 2, 2026","t":"Shoulders and arms (arms only)","ex":[["Incline DB Curl",[[110,12],[121,10],[121,10],[121,10]]],["Hammer Curl",[[132,12],[132,12],[132,12]]],["Triceps Dips",[[0,7],[0,7],[0,7]]],["Overhead Triceps Extension",[[77,12],[77,12],[77,12]]],["Preacher Curl",[[99,15],[154,10],[154,10]]],["Single-Arm Cable Pushdown",[[33,12],[33,12],[33,12]]]]},{"d":"Tue Dec 1, 2026","t":"Legs and shoulders","ex":[["Squat",[[110,10],[110,10],[154,8],[154,8]]],["Leg Press",[[595,10],[595,10],[595,10],[595,10]]],["Leg Curl",[[254,12],[320,12],[320,12],[353,9]]],["Calf Raise",[[287,12],[375,12],[375,12],[419,12]]],["Overhead Press",[[110,10],[132,10],[132,10],[132,10]]],["Lateral Raise",[[33,15],[33,15],[33,15],[33,15]]],["Rear Delt Fly",[[26,15],[26,15],[26,15]]],["Barbell Shrug",[[88,10],[88,12],[88,12]]],["Seated Hip Abductor",[[320,10],[320,10],[320,10]]],["Behind-the-Neck Press Machine",[[55,10],[55,10],[55,10]]]]},{"d":"Mon Nov 30, 2026","t":"Back and triceps","ex":[["Pull-Up",[[0,4],[0,4],[0,3],[0,3]]],["Barbell Row",[[44,12],[44,12],[88,10],[88,10]]],["DB Row",[[61,10],[77,10],[77,10],[77,10]]],["Straight-Arm Pulldown",[[61,12],[105,11],[105,11]]],["Close-Grip Bench",[[110,10],[110,10],[110,10],[110,10]]],["Skull Crusher",[[110,10],[110,10],[110,10]]],["Triceps Pushdown",[[83,12],[94,12],[94,12]]],["DB Kickback",[[44,15],[44,15],[44,15]]],["Low Row",[[220,12],[265,10],[265,10]]],["Back Extension",[[320,20],[386,20],[386,20]]]]},{"d":"Sun Nov 29, 2026","t":"Chest and biceps","ex":[["Bench Press",[[198,10],[220,8],[220,8],[220,8]]],["Incline DB Press",[[77,10],[77,10],[77,10],[77,10]]],["Machine Chest Press",[[220,10],[220,10],[220,10]]],["DB Flyes",[[33,12],[39,12],[39,12]]],["Biceps Curl",[[44,12],[88,10],[88,10],[132,10]]],["Preacher Curl",[[88,10],[110,10],[110,10]]],["Hammer Curl",[[77,10],[77,10],[77,10]]],["Cable Curl",[[66,12],[77,10],[94,10],[55,20]]]]}];
-var CARDIO_HISTORY=[["Dec 9, 2026","Incline Walk",30,"moderate","1.47 mi \u00b7 146 active / 202 total kcal \u00b7 avg HR 102"],["Dec 8, 2026","Cycling",10,"easy","70 active / 89 total kcal \u00b7 avg HR 103 \u00b7 max HR 114"],["Dec 7, 2026","Cycling",30,"moderate","327 active / 383 total kcal \u00b7 avg HR 134"],["Dec 3, 2026","Cycling",30,"moderate","341 active / 398 total kcal \u00b7 avg HR 137 \u00b7 max HR 161"],["Dec 2, 2026","Easy Walk",30,"moderate","278 active / 334 total kcal \u00b7 avg HR 132 \u00b7 max HR 156"]];
+var SEED_HISTORY=[{"d":"Wed Dec 9, 2026","t":"Shoulders and arms","ex":[["Overhead Press",[[143,10],[165,10],[165,10],[165,10]]],["Lateral Raise",[[55,15],[55,15],[55,15],[55,15]]],["Rear Delt Fly",[[44,15],[44,15],[44,15]]],["Barbell Shrug",[[110,20],[154,12],[154,12]]],["Incline DB Curl",[[110,10],[110,10],[110,10]]],["Hammer Curl",[[132,12],[132,12],[132,12]]],["Triceps Dips",[[0,7],[0,8],[0,8]]],["Overhead Triceps Extension",[[88,12],[88,12],[88,12]]]]},{"d":"Tue Dec 8, 2026","t":"Glutes and legs","ex":[["Hip Thrust",[[463,10],[463,10],[463,10],[463,10]]],["Romanian Deadlift",[[154,10],[198,10],[198,10]]],["Cable Kickback",[[39,12],[39,12],[50,12]]],["Back Extension",[[254,12],[320,12],[320,12]]],["Squat",[[154,8],[198,8],[198,8],[198,8]]],["Leg Press",[[595,10],[595,10],[595,10]]],["Leg Curl",[[353,12],[353,12],[353,12],[353,12]]],["Calf Raise",[[419,12],[419,12],[419,12],[419,12]]]]},{"d":"Mon Dec 7, 2026","t":"Back and triceps","ex":[["Pull-Up",[[0,4],[0,4],[0,4],[0,3]]],["Barbell Row",[[143,10],[187,10],[187,10],[187,10]]],["DB Row",[[88,10],[88,10],[88,10]]],["Straight-Arm Pulldown",[[94,12],[110,12],[110,12]]],["Close-Grip Bench",[[132,8],[132,8],[132,8],[132,8]]],["Skull Crusher",[[110,10],[110,10],[110,10]]],["Triceps Pushdown",[[94,12],[94,12],[94,12]]],["DB Kickback",[[55,10],[55,12],[55,12]]]]},{"d":"Sun Dec 6, 2026","t":"Chest and biceps","ex":[["Bench Press",[[298,9],[298,10],[342,8],[342,8]]],["Incline DB Press",[[154,10],[154,10],[176,10],[176,10]]],["Machine Chest Press",[[231,10],[231,10],[243,10]]],["DB Flyes",[[77,12],[77,12],[77,12]]],["Biceps Curl",[[187,10],[187,10],[187,10],[187,10]]],["Preacher Curl",[[110,10],[110,10],[154,7]]],["Hammer Curl",[[132,10],[132,10],[132,10]]],["Cable Curl",[[94,12],[94,12]]]]},{"d":"Fri Dec 4, 2026","t":"Glutes and legs","ex":[["Bulgarian Split Squat",[[99,10],[99,10],[99,10],[99,10]]],["Hip Thrust",[[353,12],[353,12],[463,12]]],["Hip Abduction",[[320,15],[353,15],[353,15]]],["Step-Up",[[88,10],[88,10],[99,10]]],["Hack Squat",[[198,10],[154,10],[154,10],[154,10]]],["Leg Extension",[[254,12],[254,12],[254,12]]],["Lying Leg Curl",[[220,12],[254,12],[254,12]]],["Seated Calf Raise",[[110,20],[198,15],[198,15],[198,15]]]]},{"d":"Thu Dec 3, 2026","t":"Chest and back","ex":[["Incline Bench Press",[[298,12],[298,12],[342,9],[342,9]]],["DB Bench Press",[[243,9],[243,10],[243,10],[243,10]]],["Cable Fly",[[73,15],[73,15],[73,15]]],["Push-Up",[[0,11],[0,12],[0,10]]],["Lat Pulldown",[[110,10],[110,10],[110,10],[110,10]]],["Cable Row",[[132,10],[132,10],[132,10],[132,10]]],["DB Row",[[77,12],[77,12],[77,12]]],["Face Pull",[[39,15],[39,15],[39,15]]]]},{"d":"Wed Dec 2, 2026","t":"Shoulders and arms (arms only)","ex":[["Incline DB Curl",[[110,12],[121,10],[121,10],[121,10]]],["Hammer Curl",[[132,12],[132,12],[132,12]]],["Triceps Dips",[[0,7],[0,7],[0,7]]],["Overhead Triceps Extension",[[77,12],[77,12],[77,12]]],["Preacher Curl",[[99,15],[154,10],[154,10]]],["Single-Arm Cable Pushdown",[[33,12],[33,12],[33,12]]]]},{"d":"Tue Dec 1, 2026","t":"Legs and shoulders","ex":[["Squat",[[110,10],[110,10],[154,8],[154,8]]],["Leg Press",[[595,10],[595,10],[595,10],[595,10]]],["Leg Curl",[[254,12],[320,12],[320,12],[353,9]]],["Calf Raise",[[287,12],[375,12],[375,12],[419,12]]],["Overhead Press",[[110,10],[132,10],[132,10],[132,10]]],["Lateral Raise",[[33,15],[33,15],[33,15],[33,15]]],["Rear Delt Fly",[[26,15],[26,15],[26,15]]],["Barbell Shrug",[[88,10],[88,12],[88,12]]],["Seated Hip Abductor",[[320,10],[320,10],[320,10]]],["Behind-the-Neck Press Machine",[[55,10],[55,10],[55,10]]]]},{"d":"Mon Nov 30, 2026","t":"Back and triceps","ex":[["Pull-Up",[[0,4],[0,4],[0,3],[0,3]]],["Barbell Row",[[44,12],[44,12],[88,10],[88,10]]],["DB Row",[[61,10],[77,10],[77,10],[77,10]]],["Straight-Arm Pulldown",[[61,12],[105,11],[105,11]]],["Close-Grip Bench",[[110,10],[110,10],[110,10],[110,10]]],["Skull Crusher",[[110,10],[110,10],[110,10]]],["Triceps Pushdown",[[83,12],[94,12],[94,12]]],["DB Kickback",[[44,15],[44,15],[44,15]]],["Low Row",[[220,12],[265,10],[265,10]]],["Back Extension",[[320,20],[386,20],[386,20]]]]},{"d":"Sun Nov 29, 2026","t":"Chest and biceps","ex":[["Bench Press",[[198,10],[220,8],[220,8],[220,8]]],["Incline DB Press",[[77,10],[77,10],[77,10],[77,10]]],["Machine Chest Press",[[220,10],[220,10],[220,10]]],["DB Flyes",[[33,12],[39,12],[39,12]]],["Biceps Curl",[[44,12],[88,10],[88,10],[132,10]]],["Preacher Curl",[[88,10],[110,10],[110,10]]],["Hammer Curl",[[77,10],[77,10],[77,10]]],["Cable Curl",[[66,12],[77,10],[94,10],[55,20]]]]}];
+var SEED_CARDIO_HISTORY=[["Dec 9, 2026","Incline Walk",30,"moderate","1.47 mi \u00b7 146 active / 202 total kcal \u00b7 avg HR 102"],["Dec 8, 2026","Cycling",10,"easy","70 active / 89 total kcal \u00b7 avg HR 103 \u00b7 max HR 114"],["Dec 7, 2026","Cycling",30,"moderate","327 active / 383 total kcal \u00b7 avg HR 134"],["Dec 3, 2026","Cycling",30,"moderate","341 active / 398 total kcal \u00b7 avg HR 137 \u00b7 max HR 161"],["Dec 2, 2026","Easy Walk",30,"moderate","278 active / 334 total kcal \u00b7 avg HR 132 \u00b7 max HR 156"]];
 var today=new Date(); var dow=today.getDay();
+var HISTORY=SEED_HISTORY.slice();
+var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c){return{d:c[0],type:c[1],minutes:c[2],intensity:c[3],detail:c[4]};});
+var BODY_WEIGHTS=[{d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
 var state={tab:"plan",selected:dow,restDays:[6],workout:null,openEx:-1,showForm:false,
-  journal:[],cardio:[],bodyWeight:"",aiQ:"",notice:true,restLeft:0,cardioSec:0,cardioRunning:false,journalOpen:true};
+  bodyWeight:"",aiQ:"",notice:true,restLeft:0,cardioSec:0,cardioRunning:false,journalOpen:true,sync:"connecting"};
 var restTimer=null,cardioTimer=null;
 
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
@@ -199,7 +204,7 @@ function noticeHtml(){
   return '<section class="card"><div class="row"><p class="tip">Add to your home screen</p>'+
   '<button class="x" id="notice-x" aria-label="Close">×</button></div>'+
   '<ol class="steps"><li>Open this link in <b>Safari</b>.</li><li>Tap <b>Share</b>.</li><li>Tap <b>Add to Home Screen</b>.</li></ol>'+
-  '<p class="small mute" style="margin:10px 0 0">This copy does not save. Your history stays safe in Lift Log in Muse.</p></section>';
+  '<p class="small sync'+(state.sync==="error"?" err":"")+'" style="margin:10px 0 0" role="status">'+esc(syncText())+"</p></section>";
 }
 function planHtml(){
   var ph=phaseInfo(), idx=planIndex(state.selected), plan=idx>=0?WEEK[idx]:null;
@@ -282,8 +287,9 @@ function cardioHtml(){
   '<label>Minutes<input aria-label="Cardio minutes" id="c-min" type="number" inputmode="decimal" min="0" step="any" value="'+ct.minutes+'" /></label>'+
   '<label>Intensity<select aria-label="Cardio intensity" id="c-int"><option'+(ct.intensity==="easy"?" selected":"")+'>easy</option><option'+(ct.intensity==="moderate"?" selected":"")+">moderate</option><option>hard</option></select></label>"+
   '<button class="btn" id="c-log">❤️ Log cardio</button></div></section>';
-  if(state.cardio.length){
-    h+='<section class="card"><h2>Done today</h2>'+state.cardio.map(function(c){
+  var doneToday=CARDIO_HISTORY.filter(function(c){return c.dateISO===dateISOOf(today);});
+  if(doneToday.length){
+    h+='<section class="card"><h2>Done today</h2>'+doneToday.map(function(c){
       return '<div class="hist"><b>'+esc(c.type)+'</b><span class="mute">'+esc(c.minutes)+" min · "+esc(c.intensity)+"</span></div>";
     }).join("")+"</section>";
   }
@@ -301,9 +307,14 @@ function historyHtml(){
   });
   h+="<h3>Past cardio</h3>";
   CARDIO_HISTORY.forEach(function(c){
-    h+='<div class="hist"><span><b>'+esc(c[1])+'</b><br><span class="mute small">'+esc(c[0])+" · "+esc(c[4])+'</span></span><span class="mute">'+c[2]+" min · "+esc(c[3])+"</span></div>";
+    h+='<div class="hist"><span><b>'+esc(c.type)+'</b><br><span class="mute small">'+esc(c.d)+(c.detail?" · "+esc(c.detail):"")+'</span></span><span class="mute">'+esc(c.minutes)+" min · "+esc(c.intensity)+"</span></div>";
   });
-  h+='<div class="hist"><span><b>Body weight</b><br><span class="mute small">Dec 4, 2026</span></span><span class="mute">190 lb</span></div>';
+  h+="<h3>Body weight</h3>";
+  if(BODY_WEIGHTS.length){
+    BODY_WEIGHTS.forEach(function(w){
+      h+='<div class="hist"><span><b>Body weight</b><br><span class="mute small">'+esc(w.d)+'</span></span><span class="mute">'+esc(w.lb)+" lb</span></div>";
+    });
+  }else h+='<p class="small mute">No body weight saved yet.</p>';
   return h;
 }
 
@@ -335,19 +346,12 @@ function historyText(){
 }
 function cardioText(){
   return CARDIO_HISTORY.map(function(c){
-    return "- "+c[0]+": "+c[1]+", "+c[2]+" min, "+c[3]+" ("+c[4]+")";
+    return "- "+c.d+": "+c.type+", "+c.minutes+" min, "+c.intensity+(c.detail?" ("+c.detail+")":"");
   }).join("\n");
 }
 function bodyWeightText(){
-  var lines=["- Dec 4, 2026: 190 lb"];
-  if(state.bodyWeight)lines.push("- Entered in this copy today: "+state.bodyWeight+" lb");
-  return lines.join("\n");
-}
-function sessionText(){
-  var lines=[];
-  state.journal.forEach(function(j){lines.push("- Workout logged in this copy today: "+j.title+", "+j.sets+" sets");});
-  state.cardio.forEach(function(c){lines.push("- Cardio logged in this copy today: "+c.type+", "+c.minutes+" min, "+c.intensity);});
-  return lines.join("\n");
+  if(!BODY_WEIGHTS.length)return "- No body weight saved yet";
+  return BODY_WEIGHTS.map(function(w){return "- "+w.d+": "+w.lb+" lb";}).join("\n");
 }
 function aiText(q){
   var ph=phaseInfo(),idx=planIndex(dow),plan=idx>=0?WEEK[idx]:null;
@@ -365,7 +369,7 @@ function aiText(q){
   lines.push("MY LATEST WEIGHTS (most recent session for each exercise, with next weight)");
   lines.push(latestText());
   lines.push("");
-  lines.push("MY WORKOUTS \u00b7 NOV 29 \u2013 DEC 9, 2026");
+  lines.push("MY WORKOUTS");
   lines.push(historyText());
   lines.push("");
   lines.push("MY CARDIO");
@@ -373,8 +377,6 @@ function aiText(q){
   lines.push("");
   lines.push("MY BODY WEIGHT");
   lines.push(bodyWeightText());
-  var sess=sessionText();
-  if(sess){lines.push("");lines.push("LOGGED TODAY IN THIS COPY");lines.push(sess);}
   return lines.join("\n");
 }
 function backupText(){
@@ -387,7 +389,7 @@ function backupText(){
   lines.push("MY LATEST WEIGHTS (most recent session for each exercise, with next weight)");
   lines.push(latestText());
   lines.push("");
-  lines.push("MY WORKOUTS \u00b7 NOV 29 \u2013 DEC 9, 2026");
+  lines.push("MY WORKOUTS");
   lines.push(historyText());
   lines.push("");
   lines.push("MY CARDIO");
@@ -395,18 +397,13 @@ function backupText(){
   lines.push("");
   lines.push("MY BODY WEIGHT");
   lines.push(bodyWeightText());
-  var sess=sessionText();
-  if(sess){lines.push("");lines.push("LOGGED TODAY IN THIS COPY");lines.push(sess);}
   lines.push("");
   lines.push("DATA (JSON)");
   lines.push(JSON.stringify({
     exportedAt:today.toISOString(),
     history:HISTORY,
     cardioHistory:CARDIO_HISTORY,
-    bodyWeight:[{date:"2026-12-04",lb:190}],
-    sessionBodyWeight:state.bodyWeight||null,
-    sessionJournal:state.journal,
-    sessionCardio:state.cardio
+    bodyWeight:BODY_WEIGHTS
   },null,2));
   return lines.join("\n");
 }
@@ -451,29 +448,26 @@ function backupHtml(){
 
 function coachHtml(){
   var idx=planIndex(dow), plan=idx>=0?WEEK[idx]:null, ct=cardioToday();
-  var sets=0;state.journal.forEach(function(j){sets+=j.sets;});HISTORY.forEach(function(w){sets+=histSets(w);});
-  var cmin=0;state.cardio.forEach(function(c){cmin+=Number(c.minutes)||0;});CARDIO_HISTORY.forEach(function(c){cmin+=c[2];});
+  var sets=0;HISTORY.forEach(function(w){sets+=histSets(w);});
+  var cmin=0;CARDIO_HISTORY.forEach(function(c){cmin+=Number(c.minutes)||0;});
   var j='<section class="card"><h2><button type="button" class="journal-toggle" id="journal-toggle" aria-expanded="'+(state.journalOpen?"true":"false")+'" aria-controls="journal-body"><span>Journal</span><span class="journal-action"><span id="journal-action-label">'+(state.journalOpen?"Hide":"Show")+'</span> <span class="journal-chev" aria-hidden="true">▾</span></span></button></h2>'+
-  '<p class="small mute" id="journal-summary" style="margin:8px 0 0">'+(HISTORY.length+state.journal.length)+" past workouts · "+(CARDIO_HISTORY.length+state.cardio.length)+' cardio sessions</p>'+
-  '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+historyHtml();
-  if(state.journal.length||state.cardio.length)j+='<p class="small mute">Logged in this copy today (not saved):</p>';
-  state.journal.forEach(function(x){j+='<div class="hist"><b>'+esc(x.title)+'</b><span class="mute">'+x.sets+" sets</span></div>";});
-  state.cardio.forEach(function(c){j+='<div class="hist"><b>'+esc(c.type)+'</b><span class="mute">'+esc(c.minutes)+" min</span></div>";});
-  j+="</div></section>";
+  '<p class="small mute" id="journal-summary" style="margin:8px 0 0">'+HISTORY.length+" past workouts · "+CARDIO_HISTORY.length+' cardio sessions</p>'+
+  '<p class="small sync'+(state.sync==="error"?" err":"")+'" id="sync-status" role="status">'+esc(syncText())+"</p>"+
+  '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+historyHtml()+"</div></section>";
   var h="<h1>Coach &amp; Journal</h1><p class='sub'>Short and simple. You're doing great.</p>"+j+
   '<section class="card coach"><p class="tip">Coach</p>'+
   (plan?'<p class="say">Today: '+esc(plan.title)+"</p><p class='mute'>"+esc(plan.note)+" Aim for 8–12 good reps. Hit 12 on every set? Add 5 lb next time.</p>"
        :'<p class="say">Today: rest</p><p class="mute">Recovery helps you grow. Easy walk if you feel like it.</p>')+
   '<p class="small"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p></section>"+askHtml()+
   '<section class="card"><h2>Progress</h2><div class="stats">'+
-  "<div><b>"+(state.journal.length+HISTORY.length)+"</b><span class='mute small'>Workouts</span></div>"+
+  "<div><b>"+HISTORY.length+"</b><span class='mute small'>Workouts</span></div>"+
   "<div><b>"+sets+"</b><span class='mute small'>Sets</span></div>"+
   "<div><b>"+cmin+"</b><span class='mute small'>Cardio min</span></div></div>"+
-  '<p class="small mute">Your Nov 29 – Dec 9 history is read-only here. New logs in this copy do not save.</p></section>'+
+  '<p class="small mute">History loads from Firebase. Backup and Ask the AIs use the same numbers.</p></section>'+
   '<section class="card"><h2>My weight</h2><div class="log">'+
   '<label>Weight (lb)<input aria-label="My weight in pounds" id="bw" type="number" inputmode="decimal" min="0" step="any" value="'+esc(state.bodyWeight)+'" placeholder="190" /></label>'+
   '<label>&nbsp;<button class="btn" id="bw-save" style="width:100%">Save</button></label></div>'+
-  (state.bodyWeight?'<p class="small mute">Saved for now: '+esc(state.bodyWeight)+" lb</p>":"")+"</section>"+backupHtml();
+  (BODY_WEIGHTS.length?'<p class="small mute">Last saved: '+esc(BODY_WEIGHTS[0].lb)+" lb · "+esc(BODY_WEIGHTS[0].d)+"</p>":'<p class="small mute">No weight saved yet.</p>')+"</section>"+backupHtml();
   return h;
 }
 function bind(){
@@ -526,9 +520,21 @@ function bind(){
   });
   var fin=document.getElementById("finish");
   if(fin)fin.onclick=function(){
-    var sets=0;state.workout.exercises.forEach(function(ex){sets+=ex.logged.length;});
-    state.journal.push({title:state.workout.title,sets:sets});
-    state.workout=null;state.tab="cardio";toast("Workout done. Great job!");render();window.scrollTo(0,0);
+    if(saving.workout)return;
+    var now=new Date(), exercises=[];
+    state.workout.exercises.forEach(function(ex){
+      if(!ex.logged.length)return;
+      exercises.push([ex.name,ex.logged.map(function(set){return[Number(set.w)||0,Number(set.r)||0];})]);
+    });
+    var record={d:dateLabelOf(now,true),dateISO:dateISOOf(now),sortAt:now.getTime(),t:state.workout.title,ex:exercises,source:"app"};
+    saving.workout=true;fin.disabled=true;fin.textContent="Saving…";
+    saveWorkoutRecord(record).then(function(){
+      saving.workout=false;state.workout=null;state.tab="cardio";toast("Workout saved. Great job!");render();window.scrollTo(0,0);
+    }).catch(function(err){
+      saving.workout=false;fin.disabled=false;fin.textContent="Finish workout";state.sync="error";
+      console.error("Lift Log workout save failed",err);
+      toast("Could not save. Check your connection and tap Finish again.");
+    });
   };
   var ctl=document.getElementById("cardio-timer");
   if(ctl)ctl.onclick=function(){
@@ -540,13 +546,38 @@ function bind(){
   };
   var cl=document.getElementById("c-log");
   if(cl)cl.onclick=function(){
-    var mins=document.getElementById("c-min").value;
-    if(mins===""){toast("Add minutes first");return;}
-    state.cardio.push({type:document.getElementById("c-type").value,minutes:mins,intensity:document.getElementById("c-int").value});
-    toast("Cardio logged. Great job!");render();
+    if(saving.cardio)return;
+    var mins=Number(document.getElementById("c-min").value);
+    if(!(mins>0)){toast("Add minutes first");return;}
+    var now=new Date();
+    var record={d:dateLabelOf(now,false),dateISO:dateISOOf(now),sortAt:now.getTime(),
+      type:document.getElementById("c-type").value,minutes:mins,
+      intensity:document.getElementById("c-int").value,detail:"",source:"app"};
+    saving.cardio=true;cl.disabled=true;cl.textContent="Saving…";
+    saveCardioRecord(record).then(function(){
+      saving.cardio=false;toast("Cardio saved. Great job!");render();
+    }).catch(function(err){
+      saving.cardio=false;cl.disabled=false;cl.textContent="❤️ Log cardio";state.sync="error";
+      console.error("Lift Log cardio save failed",err);
+      toast("Could not save. Check your connection and try again.");
+    });
   };
   var bw=document.getElementById("bw-save");
-  if(bw)bw.onclick=function(){state.bodyWeight=document.getElementById("bw").value;toast("Weight saved");render();};
+  if(bw)bw.onclick=function(){
+    if(saving.weight)return;
+    var lb=Number(document.getElementById("bw").value);
+    if(!(lb>0)){toast("Add your weight first");return;}
+    var now=new Date();
+    var record={d:dateLabelOf(now,false),dateISO:dateISOOf(now),sortAt:now.getTime(),lb:lb,source:"app"};
+    saving.weight=true;bw.disabled=true;bw.textContent="Saving…";
+    saveBodyWeightRecord(record).then(function(){
+      saving.weight=false;state.bodyWeight="";toast("Weight saved");render();
+    }).catch(function(err){
+      saving.weight=false;bw.disabled=false;bw.textContent="Save";state.sync="error";
+      console.error("Lift Log body weight save failed",err);
+      toast("Could not save. Check your connection and try again.");
+    });
+  };
   var aiq=document.getElementById("ai-q");
   if(aiq)aiq.oninput=function(){
     state.aiQ=aiq.value;
@@ -576,8 +607,299 @@ function bind(){
     var lab=document.getElementById("journal-action-label");if(lab)lab.textContent=state.journalOpen?"Hide":"Show";
   };
 }
+
+/* Firebase: anonymous sign-in, then this user's Firestore history.
+   Collections: users/{uid}/workouts, users/{uid}/cardio,
+   users/{uid}/bodyWeights, plus users/{uid}/meta/state for the seed flag.
+   Firestore cannot store arrays inside arrays, so sets are stored as
+   {weight, reps} maps and converted back for display. */
+var FIREBASE_CONFIG={
+  apiKey:"AIzaSyAd_tTnqH7RUEpaaPbzM766gT52UZKRQDc",
+  authDomain:"lift-log-c1406.firebaseapp.com",
+  projectId:"lift-log-c1406",
+  storageBucket:"lift-log-c1406.firebasestorage.app",
+  messagingSenderId:"424816419614",
+  appId:"1:424816419614:web:48acd8f200423a482f9f0f"
+};
+var MONTH_SHORT=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+var firebaseDb=null,firebaseUid=null,firebaseAuthReady=null,firebaseHistoryReady=null;
+var saving={workout:false,cardio:false,weight:false};
+
+function syncText(){
+  if(state.sync==="ready")return "Saved to Firebase. Your history loads from there.";
+  if(state.sync==="error")return "Firebase could not connect. Showing the history copy on this page. New logs will not save until it connects.";
+  return "Connecting to Firebase…";
+}
+function pad2(n){return (n<10?"0":"")+n;}
+function dateISOOf(date){return date.getFullYear()+"-"+pad2(date.getMonth()+1)+"-"+pad2(date.getDate());}
+function dateLabelOf(date,withWeekday){
+  return (withWeekday?DAY_NAMES[date.getDay()].slice(0,3)+" ":"")+MONTH_SHORT[date.getMonth()]+" "+date.getDate()+", "+date.getFullYear();
+}
+function parseDateLabel(label){
+  var date=new Date(label);
+  if(isNaN(date.getTime()))return new Date(0);
+  date.setHours(0,0,0,0);
+  return date;
+}
+function slugify(text){
+  return String(text||"log").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"")||"log";
+}
+function sortNewestFirst(list){
+  return list.sort(function(x,y){
+    var byTime=(Number(y.sortAt)||0)-(Number(x.sortAt)||0);
+    if(byTime)return byTime;
+    return String(y.dateISO||"").localeCompare(String(x.dateISO||""));
+  });
+}
+function workoutDocData(record){
+  return {
+    dateLabel:record.d,
+    dateISO:record.dateISO||dateISOOf(parseDateLabel(record.d)),
+    title:record.t,
+    exercises:record.ex.map(function(ex){
+      return {name:ex[0],sets:ex[1].map(function(set){return{weight:Number(set[0])||0,reps:Number(set[1])||0};})};
+    }),
+    setCount:histSets(record),
+    sortAt:Number(record.sortAt)||parseDateLabel(record.d).getTime(),
+    source:record.source||"app",
+    createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+  };
+}
+function cardioDocData(record){
+  return {
+    dateLabel:record.d,
+    dateISO:record.dateISO||dateISOOf(parseDateLabel(record.d)),
+    type:record.type,
+    minutes:Number(record.minutes)||0,
+    intensity:record.intensity||"",
+    detail:record.detail||"",
+    sortAt:Number(record.sortAt)||parseDateLabel(record.d).getTime(),
+    source:record.source||"app",
+    createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+  };
+}
+function bodyWeightDocData(record){
+  return {
+    dateLabel:record.d,
+    dateISO:record.dateISO||dateISOOf(parseDateLabel(record.d)),
+    lb:Number(record.lb)||0,
+    sortAt:Number(record.sortAt)||parseDateLabel(record.d).getTime(),
+    source:record.source||"app",
+    createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+  };
+}
+function docToWorkout(doc){
+  var data=doc.data()||{};
+  var exercises=Array.isArray(data.exercises)?data.exercises:[];
+  return {
+    id:doc.id,
+    d:String(data.dateLabel||""),
+    dateISO:String(data.dateISO||""),
+    sortAt:Number(data.sortAt)||parseDateLabel(data.dateLabel).getTime(),
+    t:String(data.title||"Workout"),
+    ex:exercises.map(function(ex){
+      var sets=Array.isArray(ex.sets)?ex.sets:[];
+      return [String(ex.name||"Exercise"),sets.map(function(set){return[Number(set.weight)||0,Number(set.reps)||0];})];
+    }),
+    source:String(data.source||"")
+  };
+}
+function docToCardio(doc){
+  var data=doc.data()||{};
+  return {
+    id:doc.id,
+    d:String(data.dateLabel||""),
+    dateISO:String(data.dateISO||""),
+    sortAt:Number(data.sortAt)||parseDateLabel(data.dateLabel).getTime(),
+    type:String(data.type||"Cardio"),
+    minutes:Number(data.minutes)||0,
+    intensity:String(data.intensity||""),
+    detail:String(data.detail||""),
+    source:String(data.source||"")
+  };
+}
+function docToBodyWeight(doc){
+  var data=doc.data()||{};
+  return {
+    id:doc.id,
+    d:String(data.dateLabel||""),
+    dateISO:String(data.dateISO||""),
+    sortAt:Number(data.sortAt)||parseDateLabel(data.dateLabel).getTime(),
+    lb:Number(data.lb)||0,
+    source:String(data.source||"")
+  };
+}
+function loadScript(src){
+  return new Promise(function(resolve,reject){
+    var script=document.createElement("script");
+    var timer=setTimeout(function(){script.remove();reject(new Error("Timed out loading "+src));},20000);
+    script.src=src;
+    script.onload=function(){clearTimeout(timer);resolve();};
+    script.onerror=function(){clearTimeout(timer);script.remove();reject(new Error("Could not load "+src));};
+    document.head.appendChild(script);
+  });
+}
+function loadFirebaseSdk(){
+  var base="https://www.gstatic.com/firebasejs/10.12.2/";
+  return loadScript(base+"firebase-app-compat.js")
+    .then(function(){return loadScript(base+"firebase-auth-compat.js");})
+    .then(function(){return loadScript(base+"firebase-firestore-compat.js");});
+}
+function ensureAnonymousUser(){
+  return new Promise(function(resolve,reject){
+    var settled=false,auth=firebase.auth(),unsubscribe=null;
+    var timer=setTimeout(function(){
+      if(settled)return;
+      settled=true;
+      if(unsubscribe)unsubscribe();
+      reject(new Error("Timed out signing in to Firebase"));
+    },20000);
+    function done(user){
+      if(settled)return;
+      settled=true;clearTimeout(timer);
+      if(unsubscribe)unsubscribe();
+      resolve(user);
+    }
+    function fail(err){
+      if(settled)return;
+      settled=true;clearTimeout(timer);
+      if(unsubscribe)unsubscribe();
+      reject(err);
+    }
+    unsubscribe=auth.onAuthStateChanged(function(user){
+      if(user)done(user);
+      else auth.signInAnonymously().catch(fail);
+    },fail);
+  });
+}
+function userRef(){return firebaseDb.collection("users").doc(firebaseUid);}
+function writeSeed(){
+  var ref=userRef(),batch=firebaseDb.batch();
+  batch.set(ref.collection("meta").doc("state"),{
+    seededV1:true,
+    seededAt:firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+  },{merge:true});
+  SEED_HISTORY.forEach(function(w,i){
+    var date=parseDateLabel(w.d);
+    var record={d:w.d,dateISO:dateISOOf(date),sortAt:date.getTime()+(SEED_HISTORY.length-i)*1000,t:w.t,ex:w.ex,source:"seed"};
+    batch.set(ref.collection("workouts").doc("seed-workout-"+record.dateISO+"-"+slugify(w.t)),workoutDocData(record));
+  });
+  SEED_CARDIO_HISTORY.forEach(function(c,i){
+    var date=parseDateLabel(c[0]);
+    var record={d:c[0],dateISO:dateISOOf(date),sortAt:date.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,
+      type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};
+    batch.set(ref.collection("cardio").doc("seed-cardio-"+record.dateISO+"-"+slugify(c[1])),cardioDocData(record));
+  });
+  batch.set(ref.collection("bodyWeights").doc("seed-body-weight-2026-12-04"),bodyWeightDocData(BODY_WEIGHTS[0]));
+  return batch.commit();
+}
+function seedFirestoreIfNeeded(){
+  return userRef().collection("meta").doc("state").get().then(function(snap){
+    var data=snap.exists?snap.data():null;
+    if(data&&data.seededV1)return false;
+    return writeSeed().then(function(){return true;});
+  });
+}
+function loadFirestoreCollections(){
+  var ref=userRef();
+  return Promise.all([
+    ref.collection("workouts").get(),
+    ref.collection("cardio").get(),
+    ref.collection("bodyWeights").get()
+  ]).then(function(snaps){
+    return {
+      workouts:sortNewestFirst(snaps[0].docs.map(docToWorkout)),
+      cardio:sortNewestFirst(snaps[1].docs.map(docToCardio)),
+      bodyWeights:sortNewestFirst(snaps[2].docs.map(docToBodyWeight).filter(function(w){return w.lb>0;}))
+    };
+  });
+}
+function seedAndLoadFirestore(allowReseed){
+  return seedFirestoreIfNeeded().then(loadFirestoreCollections).then(function(data){
+    if(allowReseed&&!data.workouts.length&&!data.cardio.length&&!data.bodyWeights.length){
+      return writeSeed().then(loadFirestoreCollections);
+    }
+    return data;
+  });
+}
+function renderAfterSync(){
+  var active=document.activeElement;
+  var typing=active&&/INPUT|TEXTAREA|SELECT/.test(active.tagName);
+  if(state.workout||typing)return;
+  render();
+}
+function initFirebase(){
+  state.sync="connecting";
+  firebaseAuthReady=loadFirebaseSdk().then(function(){
+    if(!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
+    firebaseDb=firebase.firestore();
+    return ensureAnonymousUser();
+  }).then(function(user){
+    firebaseUid=user.uid;
+    return user;
+  });
+  firebaseHistoryReady=firebaseAuthReady.then(function(){
+    return seedAndLoadFirestore(true);
+  }).then(function(data){
+    HISTORY=data.workouts;
+    CARDIO_HISTORY=data.cardio;
+    BODY_WEIGHTS=data.bodyWeights;
+    state.sync="ready";
+    renderAfterSync();
+    return data;
+  }).catch(function(err){
+    state.sync="error";
+    console.error("Lift Log Firebase sync failed",err);
+    renderAfterSync();
+    throw err;
+  });
+  firebaseHistoryReady.catch(function(){});
+}
+function waitForFirebase(){
+  if(!firebaseAuthReady)return Promise.reject(new Error("Firebase is not ready"));
+  var historyWait=firebaseHistoryReady?firebaseHistoryReady.catch(function(){return null;}):Promise.resolve(null);
+  return historyWait.then(function(){return firebaseAuthReady;});
+}
+function saveWorkoutRecord(record){
+  return waitForFirebase().then(function(){
+    var ref=userRef().collection("workouts").doc();
+    record.id=ref.id;
+    return ref.set(workoutDocData(record));
+  }).then(function(){
+    HISTORY.unshift(record);
+    sortNewestFirst(HISTORY);
+    state.sync="ready";
+  });
+}
+function saveCardioRecord(record){
+  return waitForFirebase().then(function(){
+    var ref=userRef().collection("cardio").doc();
+    record.id=ref.id;
+    return ref.set(cardioDocData(record));
+  }).then(function(){
+    CARDIO_HISTORY.unshift(record);
+    sortNewestFirst(CARDIO_HISTORY);
+    state.sync="ready";
+  });
+}
+function saveBodyWeightRecord(record){
+  return waitForFirebase().then(function(){
+    var ref=userRef().collection("bodyWeights").doc();
+    record.id=ref.id;
+    return ref.set(bodyWeightDocData(record));
+  }).then(function(){
+    BODY_WEIGHTS.unshift(record);
+    sortNewestFirst(BODY_WEIGHTS);
+    state.sync="ready";
+  });
+}
 document.getElementById("favicon").href=document.getElementById("brand-logo").src;
 render();
+initFirebase();
 </script>
 </body>
 </html>
