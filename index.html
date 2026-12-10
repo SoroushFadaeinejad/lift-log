@@ -1589,6 +1589,108 @@ function backupHtml(){
   '<button class="btn wide" id="backup-btn" style="margin-bottom:0">Save backup file</button></section>';
 }
 
+/* Muscle balance + "earned it" cards, back from the Claude app's Coach tab.
+   Hard sets = logged sets in finished workouts in the last 7 days. */
+var MB_GROUPS=["Chest","Back","Legs","Glutes","Shoulders","Biceps","Triceps"];
+var MB_FALLBACK={"Dips":"Triceps","Overhead Extension":"Triceps","Walking Lunge":"Legs","Chest-Supported Row":"Back","Cable Lateral Raise":"Shoulders","Concentration Curl":"Biceps"};
+function muscleForExercise(name){
+  var cn=canonName(name),found=null;
+  [WEEK,WEEK2].forEach(function(week){week.forEach(function(day){day.groups.forEach(function(g){g.exercises.forEach(function(ex){if(!found&&ex.name===cn)found=g.muscle;});});});});
+  return found||MB_FALLBACK[cn]||null;
+}
+function planExFor(name){
+  var cn=canonName(name),found=null;
+  [WEEK,WEEK2].forEach(function(week){week.forEach(function(day){day.groups.forEach(function(g){g.exercises.forEach(function(ex){if(!found&&ex.name===cn)found={name:ex.name,sets:ex.sets,reps:ex.reps,muscle:g.muscle};});});});});
+  return found;
+}
+function daysSinceISO(iso){
+  var p=String(iso||"").split("-");
+  if(p.length!==3)return null;
+  var d=new Date(Number(p[0]),Number(p[1])-1,Number(p[2]));
+  if(isNaN(d.getTime()))return null;
+  var now=new Date(today.getFullYear(),today.getMonth(),today.getDate());
+  return Math.round((now.getTime()-d.getTime())/864e5);
+}
+function trainedAgoText(days){
+  if(days===null||days===undefined)return "not trained yet";
+  if(days<=0)return "trained today";
+  if(days===1)return "trained 1d ago";
+  return "trained "+days+"d ago";
+}
+function muscleBalanceData(){
+  var counts={},last={};
+  MB_GROUPS.forEach(function(g){counts[g]=0;last[g]=null;});
+  var cutoff=dateISOOf(new Date(today.getFullYear(),today.getMonth(),today.getDate()-6));
+  HISTORY.forEach(function(w){
+    if(w.status!=="finished")return;
+    if(!w.dateISO||w.dateISO<cutoff)return;
+    w.ex.forEach(function(e){
+      var mus=muscleForExercise(e[0]);
+      if(!mus)return;
+      counts[mus]+=e[1].length;
+      if(last[mus]===null||w.dateISO>last[mus])last[mus]=w.dateISO;
+    });
+  });
+  return MB_GROUPS.map(function(g){
+    var n=counts[g],d=last[g]===null?null:daysSinceISO(last[g]);
+    var status=n>=10&&n<=20?"On track":(n>20?"High":"Low");
+    return {muscle:g,count:n,days:d,status:status};
+  });
+}
+function earnedCards(){
+  var out=[],names={};
+  HISTORY.forEach(function(w){if(w.status!=="finished")return;w.ex.forEach(function(e){names[canonName(e[0])]=true;});});
+  Object.keys(names).forEach(function(cn){
+    var last=lastSessionFor(cn);
+    if(!last||!last.sets||!last.sets.length)return;
+    var plan=null;
+    HISTORY.forEach(function(w){
+      if(plan)return;
+      if(w.status!=="finished"||w.dateISO!==last.dateISO)return;
+      var pw=planForWorkout(w);
+      if(!pw)return;
+      pw.groups.forEach(function(g){g.exercises.forEach(function(ex){if(!plan&&ex.name===cn)plan={name:ex.name,sets:ex.sets,reps:ex.reps,muscle:g.muscle};});});
+    });
+    if(!plan)plan=planExFor(cn);
+    if(!plan)return;
+    var disp=displaySets({sets:last.sets,source:last.source},equipFor(cn));
+    var tip=lastSessionTip(plan,{sets:disp});
+    if(tip.indexOf("add 5 lb")<0)return;
+    var top=0;
+    disp.forEach(function(s){if(s[0]>top)top=s[0];});
+    if(top===0)return;
+    var ea=equipFor(cn).equip==="dumbbells"?" ea":"";
+    out.push({name:cn,sets:plan.sets,reps:plan.reps,top:top,next:top+5,lo:Math.max(1,plan.reps-2),ea:ea,sortAt:Number(last.sortAt)||0});
+  });
+  out.sort(function(a,b){return b.sortAt-a.sortAt;});
+  return out;
+}
+function muscleBalanceHtml(){
+  var anyFinished=false;
+  HISTORY.forEach(function(w){if(w.status==="finished")anyFinished=true;});
+  if(!anyFinished)return "";
+  var earned=earnedCards(),rows=muscleBalanceData(),h="";
+  if(earned.length){
+    h+='<section class="card"><h2>You earned it</h2>';
+    earned.forEach(function(c){
+      h+='<p style="margin:12px 0 0"><b>'+esc(c.name)+' · '+c.sets+' × '+c.reps+' · '+c.next+' lb'+c.ea+'</b></p>'+
+      '<p class="mute" style="margin:2px 0 0">You hit every rep at '+c.top+' lb'+c.ea+'. Earned it: go to '+c.next+' lb'+c.ea+' and aim for '+c.lo+' to '+c.reps+' reps.</p>';
+    });
+    h+='</section>';
+  }
+  h+='<section class="card"><h2>Muscle balance</h2><p class="sub" style="margin:2px 0 4px">Hard sets in the last 7 days. Target: about 10 to 20.</p>';
+  rows.forEach(function(r){
+    var pct=Math.min(r.count,20)/20*100;
+    var col=r.status==="On track"?"var(--ok)":(r.status==="High"?"#F5A623":"var(--mute)");
+    var label=r.status==="On track"?"On track":(r.status==="High"?"High, watch recovery":"Low");
+    h+='<div style="margin-top:14px"><div style="display:flex;align-items:center;gap:12px"><b style="width:92px;flex:none">'+r.muscle+'</b>'+
+    '<div class="pbar" style="flex:1;margin-top:0"><i style="width:'+pct+'%;background:'+col+'"></i></div>'+
+    '<b style="font:700 23px \'Barlow Condensed\',sans-serif;min-width:28px;text-align:right">'+r.count+'</b></div>'+
+    '<p class="small mute" style="margin:4px 0 0">'+label+' · '+trainedAgoText(r.days)+'</p></div>';
+  });
+  h+='</section>';
+  return h;
+}
 function coachHtml(){
   var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null, ct=cardioToday();
   var sets=0;HISTORY.forEach(function(w){sets+=histSets(w);});
@@ -1597,7 +1699,7 @@ function coachHtml(){
   '<p class="small mute" id="journal-summary" style="margin:8px 0 0">'+HISTORY.length+" past workouts · "+CARDIO_HISTORY.length+' cardio sessions</p>'+
   '<p class="small sync'+(state.sync==="error"?" err":"")+'" id="sync-status" role="status">'+esc(syncText())+"</p>"+
   '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+historyHtml()+"</div></section>";
-  var h="<h1>Coach &amp; Journal</h1><p class='sub'>Short and simple. You're doing great.</p>"+j+phaseCardHtml()+
+  var h="<h1>Coach &amp; Journal</h1><p class='sub'>Short and simple. You're doing great.</p>"+muscleBalanceHtml()+j+phaseCardHtml()+
   '<section class="card coach"><p class="tip">Coach</p>'+
   (plan?'<p class="say">Today: '+esc(plan.title)+"</p><p class='mute'>"+esc(plan.note)+" Aim for 8–12 good reps. Hit 12 on every set? Add 5 lb next time.</p>"
        :'<p class="say">Today: rest</p><p class="mute">Recovery helps you grow. Easy walk if you feel like it.</p>')+
