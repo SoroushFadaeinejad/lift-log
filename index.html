@@ -684,18 +684,52 @@ function bodyWeightText(){
   if(!BODY_WEIGHTS.length)return "- No body weight saved yet";
   return BODY_WEIGHTS.map(function(w){return "- "+w.d+": "+w.lb+" lb";}).join("\n");
 }
+function weekStatusText(){
+  var week=currentWeek(),lines=[];
+  for(var i=0;i<7;i++){
+    var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+(i-dow));
+    var pi=planIndex(i);
+    var label=DAY_SHORT[i]+" "+MONTH_SHORT[d.getMonth()]+" "+d.getDate();
+    if(pi<0){lines.push(label+": Rest day");continue;}
+    var plan=week[pi];
+    var done=completedForDateISO(dateISOOf(d));
+    var status;
+    if(done)status="DONE ("+histSets(done)+" sets)";
+    else if(i<dow)status="SKIPPED / MISSED";
+    else if(i===dow)status="Not done yet";
+    else status="Upcoming";
+    lines.push(label+": "+(plan?plan.title:"Workout")+" \u2014 "+status);
+  }
+  return lines.join("\n");
+}
+function aboutMeText(){
+  var lines=["ABOUT ME","Height: 6'1\" (187 cm)"];
+  var w=BODY_WEIGHTS.length?BODY_WEIGHTS[0]:null;
+  lines.push("Weight: "+(w?w.lb+" lb ("+w.d+")":"not saved yet"));
+  return lines.join("\n");
+}
 function aiText(q){
   var ph=phaseInfo(),idx=planIndex(dow),plan=idx>=0?currentWeek()[idx]:null;
   var lines=[];
-  lines.push("My question: "+(String(q||"").trim()||"(type your question above)"));
+  lines.push("My question: "+(String(q||"").trim()||"Give me feedback on my week like my trainer would"));
   lines.push("");
-  lines.push("Please answer based on my actual numbers below. Keep it simple and practical.");
+  lines.push("Answer like my personal trainer. You know my program, my weights, my body weight, and my goals. Give me a direct, specific answer \u2014 exact weights, sets, and what to change \u2014 based on my actual numbers and my full workout history. No generic advice, no long explanations. Keep it simple and practical. If I skipped or missed a workout, call it out and tell me how to make it up.");
+  lines.push("Give me feedback on my week like my trainer would: what's going well, what I missed or skipped, what to change, and what to focus on next. Base it on my schedule, my plan, and what I did and skipped this week \u2014 be specific, not generic.");
   lines.push("");
   lines.push("MY TRAINING (from Lift Log)");
   lines.push("Phase "+ph.phase+", week "+ph.week+" of 8 \u00b7 "+ph.focus);
   lines.push("Today ("+DAY_NAMES[dow]+"): "+(plan?plan.title:"Rest day"));
   lines.push("Weekly split: Sun Chest and biceps, Mon Back and triceps, Tue Glutes and legs, Wed Shoulders and arms, Thu Chest and back, Fri Glutes and legs, Sat Rest.");
   lines.push("Progression rule: aim for 8\u201312 good reps; after 12 reps on every set, add 5 lb next time.");
+  lines.push("");
+  lines.push("MY GOALS");
+  lines.push("Build muscle, visible abs, less belly fat and love handles, bigger and more defined glutes, without unnecessary weight gain.");
+  lines.push("Protein: 135\u2013170 g/day. Sleep: 7\u20139 hours.");
+  lines.push("");
+  lines.push(aboutMeText());
+  lines.push("");
+  lines.push("MY WEEK \u2014 WHAT I DID AND WHAT I SKIPPED");
+  lines.push(weekStatusText());
   lines.push("");
   lines.push("MY LATEST WEIGHTS (most recent session for each exercise, with next weight)");
   lines.push(latestText());
@@ -752,7 +786,8 @@ function copyText(text,done){
   function fallback(){
     var ta=document.createElement("textarea");
     ta.value=text;ta.setAttribute("readonly","");
-    ta.style.position="fixed";ta.style.opacity="0";
+    ta.style.position="fixed";ta.style.top="0";ta.style.left="0";
+    ta.style.width="2px";ta.style.height="2px";ta.style.opacity="0.01";ta.style.fontSize="16px";
     document.body.appendChild(ta);ta.focus();ta.select();
     try{ta.setSelectionRange(0,text.length);}catch(e){}
     var ok=false;
@@ -764,8 +799,7 @@ function copyText(text,done){
   }else fallback();
 }
 function askHtml(){
-  return '<section class="card"><h2>Ask the AIs</h2>'+
-  '<p class="mute" style="margin-top:0">Type a question. It copies with your real weights and history attached, ready to paste into ChatGPT, Claude, or Gemini.</p>'+
+  return '<section class="card"><h2>Ask the trainer</h2>'+
   '<label>Your question<textarea id="ai-q" placeholder="Example: Should I add weight to my hip thrust next time?">'+esc(state.aiQ)+"</textarea></label>"+
   '<button class="btn wide" id="ai-copy" style="margin-top:12px">Copy question + my numbers</button>'+
   '<details class="preview-wrap" id="ai-preview-wrap"><summary>Preview what gets copied</summary>'+
@@ -794,7 +828,7 @@ function coachHtml(){
   "<div><b>"+HISTORY.length+"</b><span class='mute small'>Workouts</span></div>"+
   "<div><b>"+sets+"</b><span class='mute small'>Sets</span></div>"+
   "<div><b>"+cmin+"</b><span class='mute small'>Cardio min</span></div></div>"+
-  '<p class="small mute">History loads from Firebase. Backup and Ask the AIs use the same numbers.</p></section>'+
+  '<p class="small mute">History loads from Firebase. Backup and Ask the trainer use the same numbers.</p></section>'+
   '<section class="card"><h2>My weight</h2><div class="log">'+
   '<label>Weight (lb)<input aria-label="My weight in pounds" id="bw" type="number" inputmode="decimal" min="0" step="any" value="'+esc(state.bodyWeight)+'" placeholder="190" /></label>'+
   '<label>&nbsp;<button class="btn" id="bw-save" style="width:100%">Save</button></label></div>'+
@@ -1029,13 +1063,16 @@ function bind(){
   var aic=document.getElementById("ai-copy");
   if(aic)aic.onclick=function(){
     var q=(document.getElementById("ai-q").value||"").trim();
-    if(!q){toast("Type your question first");document.getElementById("ai-q").focus();return;}
     copyText(aiText(q),function(ok){
       if(ok)toast("Copied \u2014 paste it into ChatGPT, Claude, or Gemini");
       else{
         var wrap=document.getElementById("ai-preview-wrap");
         if(wrap)wrap.open=true;
         toast("Copy did not work \u2014 copy from the preview");
+        setTimeout(function(){
+          var pv=document.getElementById("ai-preview");
+          if(pv&&window.getSelection){try{window.getSelection().selectAllChildren(pv);}catch(e){}}
+        },50);
       }
     });
   };
