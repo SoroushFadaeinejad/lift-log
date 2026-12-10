@@ -1160,79 +1160,149 @@ function weekDayStatus(){
   }
   return out;
 }
-function weekFeedbackText(){
+/* The trainer talks like a real personal trainer who knows Soroush:
+   direct, warm, a little pushy. Short sentences, simple words. Always
+   specific to HIS numbers and HIS schedule — never generic advice.
+   Never guesses his age. */
+function trainerWeek(){
   var days=weekDayStatus();
-  var done=days.filter(function(d){return d.status==="done";});
-  var skipped=days.filter(function(d){return d.status==="skipped";});
-  var lines=[];
-  if(done.length===0&&skipped.length===0)lines.push("Nothing logged yet this week. Today is your chance to start it.");
-  else if(skipped.length===0)lines.push("No missed workouts this week. You did "+done.length+" workout"+(done.length===1?"":"s")+" so far — keep it going.");
-  else lines.push("You missed "+skipped.map(function(d){return d.day+" ("+d.title+")";}).join(", ")+". That breaks the week, so make it up.");
-  if(done.length)lines.push("Going well: "+done.map(function(d){return d.day+" "+d.title+" ("+d.sets+" sets)";}).join(", ")+".");
-  if(skipped.length)lines.push("Make it up: do the missed session on Saturday, your rest day, or add its main lift to your next matching day. Do not let one missed day turn into two.");
-  var td=days[dow];
-  if(td.status==="today")lines.push("Today: "+td.title+" — not done yet. Go get it.");
-  else if(td.status==="done")lines.push("Today: "+td.title+" — done. Nice work.");
-  else if(td.status==="rest")lines.push("Today is your rest day. Recovery counts too.");
-  var next=days.filter(function(d){return d.status==="upcoming";})[0];
-  if(next)lines.push("Next: "+next.day+" "+next.title+".");
-  lines.push("Focus: hit your protein (135–170 g) and sleep 7–9 hours. That is what builds the muscle.");
+  return{days:days,
+    done:days.filter(function(d){return d.status==="done";}),
+    skipped:days.filter(function(d){return d.status==="skipped";}),
+    td:days[dow],
+    next:days.filter(function(d){return d.status==="upcoming";})[0]||null};
+}
+function doneList(done){
+  return done.map(function(d){return d.day+" "+d.title+" ("+d.sets+" sets)";}).join(", ");
+}
+function makeupPlan(){
+  var sat=weekDayStatus()[6];
+  if(sat&&sat.status==="rest")return "Do it Saturday — that is your rest day, and you have the time.";
+  return "Add its main lift to your next matching day. Do not let one missed day turn into two.";
+}
+function todayLine(w){
+  var td=w.td;
+  if(td.status==="today")return "Today: "+td.title+" — not done yet. Go get it.";
+  if(td.status==="done")return "Today: "+td.title+" — done. Nice work.";
+  return "Today is your rest day. Recovery counts too.";
+}
+function nextLine(w){
+  return w.next?("Next: "+w.next.day+" "+w.next.title+"."):null;
+}
+function weekFeedbackText(){
+  var w=trainerWeek(),lines=[];
+  if(!w.done.length&&!w.skipped.length){
+    if(w.td.status==="rest")lines.push("Soroush, nothing logged yet this week — and today is your rest day. Start tomorrow: "+(w.next?w.next.day+" "+w.next.title:"your next workout")+".");
+    else lines.push("Soroush, nothing logged yet this week. Today is "+w.td.title+". Start now — one set at a time.");
+  }else if(w.skipped.length){
+    lines.push("Soroush, you skipped "+w.skipped.map(function(d){return d.day+" "+d.title;}).join(" and ")+". That sets you back — do not let one missed day turn into two.");
+    lines.push(makeupPlan());
+    if(w.done.length)lines.push("You did get done: "+doneList(w.done)+".");
+  }else{
+    lines.push("Soroush, you are on it this week — "+doneList(w.done)+". Keep this up.");
+  }
+  lines.push(todayLine(w));
+  var nx=nextLine(w); if(nx)lines.push(nx);
+  lines.push("Protein 135–170 g today. Sleep 7–9 hours. That is what builds it.");
   return lines.join("\n");
 }
 function greetingText(){
-  var days=weekDayStatus();
-  var done=days.filter(function(d){return d.status==="done";});
-  var skipped=days.filter(function(d){return d.status==="skipped";});
-  var td=days[dow];
-  var lines=["Hey! Good to see you."];
-  if(done.length)lines.push("This week so far: "+done.map(function(d){return d.day+" "+d.title+" ("+d.sets+" sets)";}).join(", ")+".");
-  else lines.push("Nothing logged yet this week.");
-  if(skipped.length)lines.push("Heads up — you missed "+skipped.map(function(d){return d.day;}).join(", ")+".");
-  if(td.status==="today")lines.push("Today: "+td.title+" — not done yet.");
-  else if(td.status==="done")lines.push("Today: "+td.title+" — done. Nice work.");
-  else lines.push("Today is your rest day.");
-  lines.push("Ask me anything — your weights, what to do today, or how your week is going.");
+  var w=trainerWeek(),lines=["Hey Soroush, I am good. And you?"];
+  if(w.skipped.length)lines.push("Heads up — you skipped "+w.skipped.map(function(d){return d.day+" "+d.title;}).join(" and ")+". "+makeupPlan());
+  else if(w.done.length)lines.push("This week you did "+doneList(w.done)+".");
+  lines.push(todayLine(w));
   return lines.join("\n");
 }
 function todayText(){
   var idx=planIndex(dow),plan=idx>=0?currentWeek()[idx]:null;
   var ct=cardioToday();
-  var td=weekDayStatus()[dow];
+  var w=trainerWeek(),td=w.td;
   var lines=[];
   if(!plan){
-    lines.push("Today is your rest day. Easy walk if you feel like it.");
-    var nx=weekDayStatus().filter(function(d){return d.status==="upcoming";})[0];
-    if(nx)lines.push("Next: "+nx.day+" "+nx.title+".");
+    lines.push("Today is your rest day. Take it — easy walk if you feel like it.");
+    var nx=nextLine(w); if(nx)lines.push(nx);
     return lines.join("\n");
   }
-  if(td.status==="done")lines.push("Today's "+plan.title+" is done — "+td.sets+" sets. Nice work.");
+  if(td.status==="done")lines.push("Today's "+plan.title+" is done — "+td.sets+" sets. Good work, Soroush.");
   else lines.push("Today: "+plan.title+".");
   var exs=[];
   plan.groups.forEach(function(g){g.exercises.forEach(function(e){exs.push(e.name+" "+e.sets+"x"+e.reps);});});
   lines.push(exs.join(", ")+".");
-  lines.push("Aim for 8–12 good reps. Hit 12 on every set? Add 5 lb next time.");
+  lines.push("Aim for 8–12 good reps. Hit 12 on every set and you add 5 lb next time.");
   lines.push("Cardio today: "+ct.type+", "+ct.minutes+" min ("+ct.intensity+").");
   return lines.join("\n");
 }
 function skippedText(){
-  var skipped=weekDayStatus().filter(function(d){return d.status==="skipped";});
-  if(!skipped.length)return "No missed workouts this week. Good — keep it that way.";
-  return "You missed "+skipped.map(function(d){return d.day+" ("+d.title+")";}).join(", ")+". Make it up on Saturday, your rest day, or add the main lift to your next matching day. Do not let one missed day turn into two.";
+  var w=trainerWeek();
+  if(!w.skipped.length)return "No missed workouts this week. Good — keep it that way.";
+  return "You skipped "+w.skipped.map(function(d){return d.day+" "+d.title;}).join(" and ")+". That is a big one for your goals. "+makeupPlan();
 }
 function weightsText(){
-  return "Your latest weights — next weight in brackets:\n"+latestText();
+  return "Your latest weights — next weight in brackets:\n"+latestText()+"\nHit 12 on every set and you add 5 lb next time.";
+}
+function tiredText(){
+  var w=trainerWeek();
+  var lines=["Tired is not the same as hurt. If you are just tired, go and do the first two sets light — most days you warm up and feel fine."];
+  lines.push("If something really hurts, stop. Rest it. Sore is fine, sharp pain is not.");
+  if(w.td.status==="today")lines.push("Today is "+w.td.title+" — go light if you go, but do not skip two days in a row.");
+  else lines.push("If you really cannot go today, take an easy walk and hit it tomorrow.");
+  return lines.join("\n");
+}
+function hurtText(){
+  return "Stop. Do not push through real pain — that is how a small thing becomes a big one.\nRest the sore spot and skip anything that makes it worse.\nIf it is just sore, go light. If it is sharp pain, rest it today and see how it feels tomorrow.";
+}
+function howAmIDoingText(){
+  var w=trainerWeek(),lines=[];
+  if(w.skipped.length){
+    lines.push("Honest answer, Soroush: not great this week. You skipped "+w.skipped.map(function(d){return d.day+" "+d.title;}).join(" and ")+".");
+    lines.push(makeupPlan());
+  }else if(w.done.length){
+    lines.push("You are doing well, Soroush — "+doneList(w.done)+".");
+  }else{
+    lines.push("Nothing logged yet this week, Soroush. Too early to say — go do today and we will talk.");
+  }
+  lines.push(todayLine(w));
+  return lines.join("\n");
+}
+function motivationText(){
+  var w=trainerWeek(),lines=["I know. Some days you do not feel like it. Go anyway."];
+  lines.push("You want visible abs and bigger glutes. That only happens if you show up.");
+  if(w.td.status==="today")lines.push("Today is "+w.td.title+". Just start — one set. The rest follows.");
+  else if(w.td.status==="done")lines.push("You already did today. That is the hard part done.");
+  else lines.push("Today is your rest day — tomorrow is "+(w.next?w.next.day+" "+w.next.title:"your next workout")+". Be ready.");
+  return lines.join("\n");
+}
+function foodText(){
+  return "Eat for the muscle, Soroush. Protein 135–170 g a day — around 30–40 g at each meal.\nSimple works: eggs or Greek yogurt in the morning, chicken or fish with rice at lunch, a shake after training.\nDrink water. Skip the junk most days.";
+}
+function tomorrowText(){
+  var w=trainerWeek(),lines=[];
+  var tm=weekDayStatus()[(dow+1)%7];
+  if(tm.status==="rest")lines.push("Tomorrow is your rest day. Take it.");
+  else lines.push("Tomorrow: "+tm.day+" "+tm.title+".");
+  lines.push(todayLine(w));
+  return lines.join("\n");
+}
+function trainerCardioText(){
+  var ct=cardioToday();
+  return "Cardio today: "+ct.type+", "+ct.minutes+" min ("+ct.intensity+"). "+(ct.detail||"");
 }
 function answerTrainer(q){
   var raw=String(q||"").trim();
   if(!raw)return weekFeedbackText();
-  var s=raw.toLowerCase().replace(/^(hi|hey|hello|yo|hiya)\b[,.!\s]*/,"");
+  var s=raw.toLowerCase();
+  var greet=/^(hi|hey|hello|yo|hiya|good (morning|afternoon|evening))\b[,.!\s]*/;
+  s=s.replace(greet,"").trim();
   if(!s)return greetingText();
-  if(/protein/.test(s))return "Protein target: 135–170 g a day. Spread it across your meals — around 30–40 g each meal works. That is what builds the muscle.";
-  if(/cardio/.test(s)){
-    var ct=cardioToday();
-    return "Cardio today: "+ct.type+", "+ct.minutes+" min ("+ct.intensity+"). "+(ct.detail||"");
-  }
-  if(/feedback|how (am|is) (i|my)|how('| i)s my week|how did i do|rate (me|my)|my week|doing so far/.test(s))return weekFeedbackText();
+  if(/how are you|how('| a)re u|what'?s up|whats up|how'?s it going|how is it going|how are u/.test(s))return greetingText();
+  if(/tired|exhausted|no energy|sleepy|worn out|drained/.test(s))return tiredText();
+  if(/\bhurt\b|hurts|hurting|pain|injur|sore|ache|aching/.test(s))return hurtText();
+  if(/can'?t go|cannot go|can not go|not going today|skip today|should i skip/.test(s))return tiredText();
+  if(/am i (doing )?(well|ok|okay|good|on track)|how am i doing|how('| i)s my (week|progress)|doing so far|am i on track|how did i do|rate (me|my)/.test(s))return howAmIDoingText();
+  if(/motivat|don'?t feel like|don'?t want to|lazy|give up|quit|no motivation/.test(s))return motivationText();
+  if(/protein|\beat\b|food|meal|hungry|diet|what should i eat/.test(s))return foodText();
+  if(/cardio/.test(s))return trainerCardioText();
+  if(/tomorrow|what'?s next|next workout|rest day/.test(s))return tomorrowText();
   if(/skip|missed|miss\b/.test(s))return skippedText();
   if(/today|what should i (do|train|lift)|workout today|what('| i)s (today|next)/.test(s))return todayText();
   var le=latestExercises();
@@ -1242,7 +1312,10 @@ function answerTrainer(q){
     if(s.indexOf(key)>=0){
       var e=le[i];
       var eq2=equipFor(e.name);
-      return e.name+" — last time ("+e.date+"): "+e.sets.map(function(s){return setTextDb(s,eq2);}).join(", ")+". Next: "+nextText(e.sets)+".";
+      var top2=0,all122=true;
+      e.sets.forEach(function(ss){if(ss[0]>top2)top2=ss[0];if(ss[1]<12)all122=false;});
+      var push=all122?"You hit 12 on every set last time — you are ready to go up.":"Get all sets to 12 reps first, then you go up.";
+      return e.name+" — last time ("+e.date+"): "+e.sets.map(function(ss){return setTextDb(ss,eq2);}).join(", ")+". Next: "+nextText(e.sets)+". "+push;
     }
   }
   if(/next weight|how much|add weight|heavier|go up|increase|should i (add|go)|next (set|lift)/.test(s))return weightsText();
