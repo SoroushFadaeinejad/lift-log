@@ -58,6 +58,8 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .coach::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:var(--grad)}
 .say{font:700 27px/1.2 "Barlow Condensed","Arial Narrow",sans-serif;margin-top:4px}
 .tip{color:var(--acc);font-weight:700;font-size:15px;margin:0}
+.done-note{font-size:17px;line-height:1.45;margin:10px 0 0}
+.done-enc{font-size:17px;line-height:1.45;margin:8px 0 0;font-weight:700;color:var(--acc)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .btn{background:var(--grad);color:var(--accink);font-weight:700;font-size:17px;border-radius:16px;padding:6px 20px;min-height:54px}
 .btn.ghost{background:transparent;border:2px solid var(--line);color:var(--ink)}
@@ -597,6 +599,52 @@ function phaseCardHtml(){
   return '<section class="card"><div class="row"><span><b>Phase '+ph.phase+' · Week '+ph.week+' of 8</b><br><span class="mute small">'+esc(ph.focus)+' · New phase suggestion '+phaseWhenText(ph)+'</span></span>'+
   '<button class="chip" id="phase-preview">See what\'s next</button></div></section>';
 }
+/* Done-day message on the Plan tab: when a workout day is already done,
+   the Start workout button is replaced by one short message — good or bad
+   feedback from the real week. A cute emoji + encouragement appears only
+   on some days (about 1 in 3), seeded by the date so the same day always
+   shows the same emoji/line and never changes on reload. Never Math.random().
+   The emoji is shown only when the week is clean — a skipped day gets the
+   firm note, no party emoji. */
+var DONE_ENC=[
+  {e:"db",line:"You did great today"},
+  {e:"💪",line:"Strong work, Soroush"},
+  {e:"🏋️",line:"That's how you build it"},
+  {e:"🔥",line:"On fire today"},
+  {e:"🍑",line:"Nice work today"},
+  {e:"🦵",line:"Keep this up"},
+  {e:"🚴",line:"You did great today"},
+  {e:"🧘",line:"Strong work, Soroush"},
+  {e:"🥇",line:"That's how you build it"},
+  {e:"❤️",line:"Nice work today"}
+];
+function dateHash(s){var h=5381;for(var i=0;i<s.length;i++){h=((h<<5)+h+s.charCodeAt(i))|0;}return h>>>0;}
+function dumbbellSvg(){return '<svg width="34" height="18" viewBox="0 0 34 18" aria-hidden="true" style="vertical-align:-3px"><rect x="0" y="4" width="5" height="10" rx="1.5" fill="#6B7280"/><rect x="6" y="2" width="5" height="14" rx="1.5" fill="#9CA3AF"/><rect x="12" y="7" width="10" height="4" fill="#F5C518"/><rect x="23" y="2" width="5" height="14" rx="1.5" fill="#9CA3AF"/><rect x="29" y="4" width="5" height="10" rx="1.5" fill="#6B7280"/></svg>';}
+function doneEncFor(iso){
+  var h=dateHash(iso);
+  if(h%3!==0)return null;
+  var p=DONE_ENC[Math.floor(h/3)%DONE_ENC.length];
+  var em=p.e==="db"?dumbbellSvg():esc(p.e);
+  return '<p class="done-enc">'+em+' '+esc(p.line)+'</p>';
+}
+function doneMessageHtml(plan,doneRec){
+  var isToday=state.selected===dow;
+  var iso=dayDateISO(state.selected);
+  if(!isToday){
+    return '<p class="done-note">Done — '+esc(DAY_SHORT[state.selected])+' '+esc(plan.title)+' is finished.</p>';
+  }
+  var w=trainerWeek();
+  var sets=doneRec?histSets(doneRec):0;
+  var msg;
+  if(w.skipped.length){
+    var s=w.skipped[0];
+    msg="You're done for today, Soroush. But you missed "+s.day+" "+s.title+". "+makeupPlan();
+    return '<p class="done-note">'+esc(msg)+'</p>';
+  }
+  msg="You're done for today, Soroush."+(sets?(" "+esc(plan.title)+" — "+sets+" sets."):"");
+  var enc=doneEncFor(iso);
+  return '<p class="done-note">'+esc(msg)+'</p>'+(enc||"");
+}
 function planHtml(){
   var ph=phaseInfo(), idx=planIndex(state.selected), plan=idx>=0?currentWeek()[idx]:null;
   var ct=cardioToday();
@@ -627,10 +675,14 @@ function planHtml(){
   }else{
     h+='<section class="card coach"><p class="tip">'+selName+"</p><p class='say'>"+esc(plan.title)+"</p>"+
     '<p class="mute">'+esc(plan.note)+"</p>"+
-    (state.selected===dow?'<p class="small"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p>":"")+
-    '<button class="btn wide" id="start">Start workout</button>'+
-    (doneSel?'<button class="btn ghost wide" id="view-edit">✓ View / edit</button>':"")+
-    '<button class="btn ghost wide" id="make-rest">Make it a rest day</button></section>';
+    (state.selected===dow?'<p class="small"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p>":"");
+    if(doneSel){
+      h+=doneMessageHtml(plan,doneSel)+
+      '<button class="btn ghost wide" id="view-edit">✓ View / edit</button></section>';
+    }else{
+      h+='<button class="btn wide" id="start">Start workout</button>'+
+      '<button class="btn ghost wide" id="make-rest">Make it a rest day</button></section>';
+    }
     plan.groups.forEach(function(g){
       h+="<h3>"+esc(g.muscle)+"</h3>";
       g.exercises.forEach(function(ex){
