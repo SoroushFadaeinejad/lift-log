@@ -89,6 +89,13 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .ghead b{flex:1;text-align:left}
 .ghead span{font-size:15px;font-weight:600;white-space:nowrap}
 .ghead .arr{font-size:16px;color:var(--acc)}
+.vehead{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:none;padding:0;color:var(--ink);font:700 25px "Barlow Condensed",sans-serif;line-height:1.1;cursor:pointer}
+.vehead b{flex:1;text-align:left;font-weight:700}
+.vehead span{font-size:15px;font-weight:600;white-space:nowrap;color:var(--mute)}
+.vehead .arr{font-size:16px;color:var(--acc)}
+.veconfirm{border:2px solid #ff5a5a;border-radius:16px;padding:14px;margin-top:8px}
+.veconfirm p{margin:0 0 4px;font-weight:700;font-size:17px}
+.veconfirm .small{margin:0 0 12px}
 .exrow .n{width:38px;height:38px;border-radius:50%;background:var(--line);display:grid;place-items:center;font-weight:700;flex:none}
 .exrow.done .n{background:var(--ok);color:var(--accink)} .exrow.done{border-color:var(--ok)}
 .exrow .t{flex:1;display:flex;flex-direction:column}
@@ -264,7 +271,7 @@ HISTORY.forEach(function(w,i){
 });
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c,i){var dt=parseDateLabel(c[0]);return{id:"seed-cardio-"+dateISOOf(dt)+"-"+slugify(c[1]),d:c[0],dateISO:dateISOOf(dt),sortAt:dt.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};});
 var BODY_WEIGHTS=[{id:"seed-body-weight-2026-12-04",d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
-var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,
+var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,
   bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:false,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
@@ -818,6 +825,7 @@ function openViewing(w){
   state.viewing={id:w.id||null,d:w.d,dateISO:w.dateISO,sortAt:w.sortAt,t:w.t,
     ex:w.ex.map(function(e){return[e[0],e[1].map(function(s){return[s[0],s[1]];})];}),
     source:w.source||"",status:w.status||"finished"};
+  state.openVe={};state.veConfirm=null;
   state.tab="plan";render();window.scrollTo(0,0);
 }
 /* Resume: an in-progress workout gets a visible "Workout in progress"
@@ -913,15 +921,27 @@ function viewEditHtml(){
   "<p class='sub'>"+DAY_NAMES[d.getDay()]+", "+MONTH_SHORT[d.getMonth()]+" "+d.getDate()+". Change any set and it saves automatically. Weights are totals in lb: the bar is included and both dumbbells are counted.</p>"+
   '<p class="small mute">'+total+' sets · '+(v.status==="in-progress"?"In progress":"Completed")+"</p>";
   v.ex.forEach(function(e,i){
-    h+='<section class="card"><h2>'+esc(e[0])+"</h2>";
-    if(!e[1].length)h+='<p class="small mute">No sets logged yet.</p>';
-    e[1].forEach(function(s,j){
-      h+='<div class="log" style="grid-template-columns:52px 1fr 1fr 44px;margin-top:8px"><span class="mute">Set '+(j+1)+'</span>'+
-      '<input inputmode="decimal" data-ve="'+i+'-'+j+'-w" value="'+esc(s[0])+'" aria-label="Weight in pounds, set '+(j+1)+'">'+
-      '<input inputmode="numeric" data-ve="'+i+'-'+j+'-r" value="'+esc(s[1])+'" aria-label="Reps, set '+(j+1)+'">'+
-      '<button class="x" data-vedel="'+i+'-'+j+'" aria-label="Remove set '+(j+1)+'">×</button></div>';
-    });
-    h+='<button class="chip" style="margin-top:12px" data-veadd="'+i+'">+ Add set</button></section>';
+    var n=e[1].length, open=!!state.openVe[i];
+    h+='<section class="card"><button class="vehead" data-vehead="'+i+'" aria-expanded="'+(open?"true":"false")+'"><b>'+esc(e[0])+'</b><span>'+n+' set'+(n===1?"":"s")+'</span><span class="arr">'+(open?"▲":"▼")+'</span></button>';
+    if(open){
+      if(!n)h+='<p class="small mute">No sets logged yet.</p>';
+      e[1].forEach(function(s,j){
+        var cf=state.veConfirm&&state.veConfirm.i===i&&state.veConfirm.j===j;
+        if(cf){
+          h+='<div class="veconfirm"><p>Are you sure you want to delete this set?</p>'+
+          '<p class="small mute">Set '+(j+1)+' · '+esc(s[0])+' lb × '+esc(s[1])+'</p>'+
+          '<div style="display:flex;gap:10px"><button class="btn danger" style="flex:1;min-height:48px" data-veconfirm="yes">Yes</button>'+
+          '<button class="btn ghost" style="flex:1;min-height:48px" data-veconfirm="no">No</button></div></div>';
+        } else {
+          h+='<div class="log" style="grid-template-columns:52px 1fr 1fr 44px;margin-top:8px"><span class="mute">Set '+(j+1)+'</span>'+
+          '<input inputmode="decimal" data-ve="'+i+'-'+j+'-w" value="'+esc(s[0])+'" aria-label="Weight in pounds, set '+(j+1)+'">'+
+          '<input inputmode="numeric" data-ve="'+i+'-'+j+'-r" value="'+esc(s[1])+'" aria-label="Reps, set '+(j+1)+'">'+
+          '<button class="x" data-vedel="'+i+'-'+j+'" aria-label="Remove set '+(j+1)+'">×</button></div>';
+        }
+      });
+      h+='<button class="chip" style="margin-top:12px" data-veadd="'+i+'">+ Add set</button>';
+    }
+    h+='</section>';
   });
   h+='<button class="btn wide" id="view-done">Done</button>'+
   '<button class="btn danger wide" id="view-delete" style="margin-top:12px">Delete workout</button>';
@@ -1610,11 +1630,28 @@ function bind(){
       saveViewing();
     };
   });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-vehead]"),function(b){
+    b.onclick=function(){
+      var i=Number(b.getAttribute("data-vehead"));
+      state.openVe[i]=!state.openVe[i];
+      render();
+    };
+  });
   Array.prototype.forEach.call(document.querySelectorAll("[data-vedel]"),function(b){
     b.onclick=function(){
       if(!state.viewing)return;
       var p=b.getAttribute("data-vedel").split("-");
-      var i=Number(p[0]),j=Number(p[1]);
+      state.veConfirm={i:Number(p[0]),j:Number(p[1])};
+      render();
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-veconfirm]"),function(b){
+    b.onclick=function(){
+      if(!state.viewing)return;
+      if(b.getAttribute("data-veconfirm")==="no"){state.veConfirm=null;render();return;}
+      var cf=state.veConfirm;state.veConfirm=null;
+      if(!cf)return;
+      var i=cf.i,j=cf.j;
       var sets=state.viewing.ex[i]&&state.viewing.ex[i][1];
       if(!sets)return;
       sets.splice(j,1);
