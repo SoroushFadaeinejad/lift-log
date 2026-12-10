@@ -89,6 +89,11 @@ input:focus,select:focus{border-color:var(--acc);outline:none}
 .stats b{display:block;font:700 29px "Barlow Condensed",sans-serif;color:var(--acc)}
 .hist{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 .hist:first-of-type{border-top:0}
+.journal-toggle{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;text-align:left;color:inherit;font:inherit}
+.journal-action{display:inline-flex;align-items:center;gap:6px;font:700 15px Barlow,system-ui,sans-serif;color:var(--acc);border:1.5px solid var(--acc);border-radius:99px;padding:7px 14px;white-space:nowrap}
+.journal-chev{display:inline-block;transition:transform .2s ease}
+.journal-toggle[aria-expanded="false"] .journal-chev{transform:rotate(-90deg)}
+@media (prefers-reduced-motion:reduce){.journal-chev{transition:none}}
 .timer{font:700 44px "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);z-index:5;padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
 nav button{flex:1;min-width:0;height:64px;color:var(--mute);display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;padding:4px 2px}
@@ -154,7 +159,7 @@ var HISTORY=[{"d":"Wed Dec 9, 2026","t":"Shoulders and arms","ex":[["Overhead Pr
 var CARDIO_HISTORY=[["Dec 9, 2026","Incline Walk",30,"moderate","1.47 mi \u00b7 146 active / 202 total kcal \u00b7 avg HR 102"],["Dec 8, 2026","Cycling",10,"easy","70 active / 89 total kcal \u00b7 avg HR 103 \u00b7 max HR 114"],["Dec 7, 2026","Cycling",30,"moderate","327 active / 383 total kcal \u00b7 avg HR 134"],["Dec 3, 2026","Cycling",30,"moderate","341 active / 398 total kcal \u00b7 avg HR 137 \u00b7 max HR 161"],["Dec 2, 2026","Easy Walk",30,"moderate","278 active / 334 total kcal \u00b7 avg HR 132 \u00b7 max HR 156"]];
 var today=new Date(); var dow=today.getDay();
 var state={tab:"plan",selected:dow,restDays:[6],workout:null,openEx:-1,showForm:false,
-  journal:[],cardio:[],bodyWeight:"",aiQ:"",notice:true,restLeft:0,cardioSec:0,cardioRunning:false};
+  journal:[],cardio:[],bodyWeight:"",aiQ:"",notice:true,restLeft:0,cardioSec:0,cardioRunning:false,journalOpen:true};
 var restTimer=null,cardioTimer=null;
 
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
@@ -462,11 +467,13 @@ function coachHtml(){
   '<label>Weight (lb)<input aria-label="My weight in pounds" id="bw" type="number" inputmode="decimal" min="0" step="any" value="'+esc(state.bodyWeight)+'" placeholder="190" /></label>'+
   '<label>&nbsp;<button class="btn" id="bw-save" style="width:100%">Save</button></label></div>'+
   (state.bodyWeight?'<p class="small mute">Saved for now: '+esc(state.bodyWeight)+" lb</p>":"")+"</section>"+
-  '<section class="card"><h2>Journal</h2>';
+  '<section class="card"><h2><button type="button" class="journal-toggle" id="journal-toggle" aria-expanded="'+(state.journalOpen?"true":"false")+'" aria-controls="journal-body"><span>Journal</span><span class="journal-action"><span id="journal-action-label">'+(state.journalOpen?"Hide":"Show")+'</span> <span class="journal-chev" aria-hidden="true">▾</span></span></button></h2>'+
+  '<p class="small mute" id="journal-summary" style="margin:8px 0 0"'+(state.journalOpen?" hidden":"")+">"+(HISTORY.length+state.journal.length)+" workouts · "+(CARDIO_HISTORY.length+state.cardio.length)+' cardio sessions — tap Show to see them.</p>'+
+  '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">";
   if(state.journal.length||state.cardio.length)h+='<p class="small mute" style="margin-top:0">Logged in this copy today (not saved):</p>';
   state.journal.forEach(function(j){h+='<div class="hist"><b>'+esc(j.title)+'</b><span class="mute">'+j.sets+" sets</span></div>";});
   state.cardio.forEach(function(c){h+='<div class="hist"><b>'+esc(c.type)+'</b><span class="mute">'+esc(c.minutes)+" min</span></div>";});
-  h+=historyHtml()+"</section>"+backupHtml();
+  h+=historyHtml()+"</div></section>"+backupHtml();
   return h;
 }
 function bind(){
@@ -561,6 +568,14 @@ function bind(){
   };
   var bb=document.getElementById("backup-btn");
   if(bb)bb.onclick=function(){downloadBackup();toast("Backup file saved");};
+  var jt=document.getElementById("journal-toggle");
+  if(jt)jt.onclick=function(){
+    state.journalOpen=!state.journalOpen;
+    jt.setAttribute("aria-expanded",state.journalOpen?"true":"false");
+    var body=document.getElementById("journal-body");if(body)body.hidden=!state.journalOpen;
+    var sum=document.getElementById("journal-summary");if(sum)sum.hidden=state.journalOpen;
+    var lab=document.getElementById("journal-action-label");if(lab)lab.textContent=state.journalOpen?"Hide":"Show";
+  };
 }
 document.getElementById("favicon").href=document.getElementById("brand-logo").src;
 render();
