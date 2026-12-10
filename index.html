@@ -299,7 +299,7 @@ function histSets(w){var n=0;w.ex.forEach(function(e){n+=e[1].length;});return n
 function historyHtml(){
   var h="<h3 style='margin-top:18px'>Past workouts</h3>";
   HISTORY.forEach(function(w){
-    h+='<div class="histd"><div class="hist-head"><span><b>'+esc(w.t)+'</b><small>'+esc(w.d)+'</small></span><span class="s">'+histSets(w)+' sets</span></div>';
+    h+='<div class="histd"><div class="hist-head"><span><b>'+esc(w.t)+'</b><small>'+esc(w.d)+(w.status==="in-progress"?" · in progress":"")+'</small></span><span class="s">'+histSets(w)+' sets</span></div>';
     w.ex.forEach(function(e){
       h+='<div class="ex"><b>'+esc(e[0])+'</b><span>'+e[1].map(function(s){return s[0]===0?"bodyweight × "+s[1]:s[0]+" lb × "+s[1];}).join(" · ")+"</span></div>";
     });
@@ -482,7 +482,14 @@ function bind(){
     plan.groups.forEach(function(g){g.exercises.forEach(function(ex){
       exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,logged:[]});
     });});
-    state.workout={title:plan.title,exercises:exs};state.openEx=0;state.showForm=false;render();window.scrollTo(0,0);
+    var now=new Date(),iso=dateISOOf(now),prior=null;
+    HISTORY.forEach(function(w){if(!prior&&w.status==="in-progress"&&w.t===plan.title&&w.dateISO===iso)prior=w;});
+    if(prior)exs.forEach(function(ex){prior.ex.forEach(function(e){
+      if(e[0]===ex.name)ex.logged=e[1].map(function(s){return{w:s[0],r:s[1]};});
+    });});
+    state.workout={id:prior?prior.id:null,title:plan.title,dateISO:iso,sortAt:prior?prior.sortAt:now.getTime(),exercises:exs};
+    state.openEx=0;state.showForm=false;render();window.scrollTo(0,0);
+    if(prior)toast("Picked up where you left off — your sets are saved");
   };
   var mr=document.getElementById("make-rest");
   if(mr)mr.onclick=function(){if(state.restDays.indexOf(state.selected)<0)state.restDays.push(state.selected);toast("Rest day set");render();};
@@ -500,10 +507,23 @@ function bind(){
     var w=document.getElementById("in-w").value, r=document.getElementById("in-r").value;
     if(w===""||r===""){toast("Add weight and reps first");return;}
     state.workout.exercises[state.openEx].logged.push({w:w,r:r});
-    toast("Set logged. Nice work!");render();
+    render();toast("Saving set…");
+    queueWorkoutSave("in-progress").then(function(){
+      toast("Set logged and saved. Nice work!");
+    }).catch(function(err){
+      state.sync="error";console.error("Lift Log set save failed",err);
+      toast("Set not saved — check your connection, then log or finish again.");
+    });
   };
   Array.prototype.forEach.call(document.querySelectorAll("[data-del]"),function(b){
-    b.onclick=function(){state.workout.exercises[state.openEx].logged.splice(Number(b.getAttribute("data-del")),1);render();};
+    b.onclick=function(){
+      state.workout.exercises[state.openEx].logged.splice(Number(b.getAttribute("data-del")),1);render();
+      queueWorkoutSave("in-progress").then(function(){toast("Set removed and saved");})
+      .catch(function(err){
+        state.sync="error";console.error("Lift Log set delete save failed",err);
+        toast("Could not save that change — check your connection.");
+      });
+    };
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-rest]"),function(b){
     b.onclick=function(){
@@ -521,14 +541,11 @@ function bind(){
   var fin=document.getElementById("finish");
   if(fin)fin.onclick=function(){
     if(saving.workout)return;
-    var now=new Date(), exercises=[];
-    state.workout.exercises.forEach(function(ex){
-      if(!ex.logged.length)return;
-      exercises.push([ex.name,ex.logged.map(function(set){return[Number(set.w)||0,Number(set.r)||0];})]);
-    });
-    var record={d:dateLabelOf(now,true),dateISO:dateISOOf(now),sortAt:now.getTime(),t:state.workout.title,ex:exercises,source:"app"};
+    var total=0;
+    state.workout.exercises.forEach(function(ex){total+=ex.logged.length;});
+    if(!total){toast("Log at least one set first");return;}
     saving.workout=true;fin.disabled=true;fin.textContent="Saving…";
-    saveWorkoutRecord(record).then(function(){
+    queueWorkoutSave("finished").then(function(){
       saving.workout=false;state.workout=null;state.tab="cardio";toast("Workout saved. Great job!");render();window.scrollTo(0,0);
     }).catch(function(err){
       saving.workout=false;fin.disabled=false;fin.textContent="Finish workout";state.sync="error";
@@ -662,6 +679,7 @@ function workoutDocData(record){
     setCount:histSets(record),
     sortAt:Number(record.sortAt)||parseDateLabel(record.d).getTime(),
     source:record.source||"app",
+    status:record.status||"finished",
     createdAt:firebase.firestore.FieldValue.serverTimestamp(),
     updatedAt:firebase.firestore.FieldValue.serverTimestamp()
   };
@@ -704,7 +722,8 @@ function docToWorkout(doc){
       var sets=Array.isArray(ex.sets)?ex.sets:[];
       return [String(ex.name||"Exercise"),sets.map(function(set){return[Number(set.weight)||0,Number(set.reps)||0];})];
     }),
-    source:String(data.source||"")
+    source:String(data.source||""),
+    status:String(data.status||"finished")
   };
 }
 function docToCardio(doc){
@@ -849,7 +868,7 @@ function initFirebase(){
     CARDIO_HISTORY=data.cardio;
     BODY_WEIGHTS=data.bodyWeights;
     state.sync="ready";
-    renderAfterSync();
+    if(adoptInProgressIntoState())render();else renderAfterSync();
     return data;
   }).catch(function(err){
     state.sync="error";
@@ -866,14 +885,89 @@ function waitForFirebase(){
 }
 function saveWorkoutRecord(record){
   return waitForFirebase().then(function(){
-    var ref=userRef().collection("workouts").doc();
+    var ref=record.id?userRef().collection("workouts").doc(record.id):userRef().collection("workouts").doc();
     record.id=ref.id;
     return ref.set(workoutDocData(record));
   }).then(function(){
-    HISTORY.unshift(record);
+    var found=false;
+    HISTORY=HISTORY.map(function(w){if(w.id===record.id){found=true;return record;}return w;});
+    if(!found)HISTORY.unshift(record);
     sortNewestFirst(HISTORY);
     state.sync="ready";
   });
+}
+function deleteWorkoutRecord(id){
+  return waitForFirebase().then(function(){
+    return userRef().collection("workouts").doc(id).delete();
+  }).then(function(){
+    HISTORY=HISTORY.filter(function(w){return w.id!==id;});
+    state.sync="ready";
+  });
+}
+/* Every logged set is written to Firestore right away (not only on
+   Finish), as one in-progress workout doc that Finish then marks
+   finished. Saves are queued so quick sets cannot create duplicates. */
+var workoutSaveChain=Promise.resolve();
+function workoutRecordFromState(status){
+  var w=state.workout,exercises=[],now=new Date();
+  w.exercises.forEach(function(ex){
+    if(ex.logged.length)exercises.push([ex.name,ex.logged.map(function(s){return[Number(s.w)||0,Number(s.r)||0];})]);
+  });
+  return {id:w.id||null,d:dateLabelOf(new Date(w.sortAt||now.getTime()),true),
+    dateISO:w.dateISO||dateISOOf(now),sortAt:w.sortAt||now.getTime(),
+    t:w.title,ex:exercises,source:"app",status:status};
+}
+function queueWorkoutSave(status){
+  var record=workoutRecordFromState(status);
+  function run(){
+    if(!record.ex.length){
+      if(!record.id)return Promise.resolve();
+      return deleteWorkoutRecord(record.id).then(function(){
+        if(state.workout&&state.workout.id===record.id)state.workout.id=null;
+      });
+    }
+    return waitForFirebase().then(function(){
+      if(!record.id){
+        /* Adopt today's in-progress doc for this workout if one exists
+           (started before history loaded, or in another tab), merging
+           its sets so nothing already saved is overwritten. */
+        var prior=null;
+        HISTORY.forEach(function(w){
+          if(!prior&&w.status==="in-progress"&&w.t===record.t&&w.dateISO===record.dateISO)prior=w;
+        });
+        if(prior){
+          record.id=prior.id;record.sortAt=prior.sortAt||record.sortAt;
+          prior.ex.forEach(function(pe){
+            var mine=null;
+            record.ex.forEach(function(e){if(e[0]===pe[0])mine=e;});
+            if(!mine)record.ex.push(pe);
+            else if(pe[1].length>mine[1].length)mine[1]=pe[1];
+          });
+        }
+      }
+      return saveWorkoutRecord(record);
+    }).then(function(){
+      if(state.workout&&state.workout.title===record.t)state.workout.id=record.id;
+    });
+  }
+  workoutSaveChain=workoutSaveChain.then(run,run);
+  return workoutSaveChain;
+}
+function adoptInProgressIntoState(){
+  if(!state.workout||state.workout.id)return false;
+  var logged=0;
+  state.workout.exercises.forEach(function(ex){logged+=ex.logged.length;});
+  if(logged)return false;
+  var prior=null;
+  HISTORY.forEach(function(w){
+    if(!prior&&w.status==="in-progress"&&w.t===state.workout.title&&w.dateISO===state.workout.dateISO)prior=w;
+  });
+  if(!prior)return false;
+  state.workout.exercises.forEach(function(ex){prior.ex.forEach(function(e){
+    if(e[0]===ex.name)ex.logged=e[1].map(function(s){return{w:s[0],r:s[1]};});
+  });});
+  state.workout.id=prior.id;state.workout.sortAt=prior.sortAt||state.workout.sortAt;
+  return true;
 }
 function saveCardioRecord(record){
   return waitForFirebase().then(function(){
