@@ -50,6 +50,7 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .btn{background:var(--grad);color:var(--accink);font-weight:700;font-size:17px;border-radius:16px;padding:6px 20px;min-height:54px}
 .btn.ghost{background:transparent;border:2px solid var(--line);color:var(--ink)}
+.btn.danger{background:transparent;border:2px solid #ff5a5a;color:#ff6b6b}
 .btn.wide{width:100%;margin-bottom:12px}
 .btn.fin{background:#F2F3FB;color:var(--accink);box-shadow:inset 0 0 0 2px var(--acc);width:100%;margin-top:8px;min-height:60px;font-size:19px}
 .btn:disabled{opacity:.65;cursor:wait}
@@ -614,7 +615,8 @@ function viewEditHtml(){
     });
     h+='<button class="chip" style="margin-top:12px" data-veadd="'+i+'">+ Add set</button></section>';
   });
-  h+='<button class="btn wide" id="view-done">Done</button>';
+  h+='<button class="btn wide" id="view-done">Done</button>'+
+  '<button class="btn danger wide" id="view-delete" style="margin-top:12px">Delete workout</button>';
   return h;
 }
 function recentHtml(){
@@ -839,6 +841,22 @@ function bind(){
   if(vb)vb.onclick=function(){state.viewing=null;render();};
   var vd=document.getElementById("view-done");
   if(vd)vd.onclick=function(){state.viewing=null;render();};
+  var vdel=document.getElementById("view-delete");
+  if(vdel)vdel.onclick=function(){
+    if(!state.viewing)return;
+    if(!confirm("Delete this workout? This can't be undone."))return;
+    var v=state.viewing, id=v.id||null;
+    state.viewing=null;state.tab="plan";render();window.scrollTo(0,0);
+    toast("Workout deleted");
+    if(!id){
+      HISTORY=HISTORY.filter(function(w){return !(w.dateISO===v.dateISO&&w.t===v.t);});
+      render();return;
+    }
+    deleteWorkoutRecord(id).then(function(){render();}).catch(function(err){
+      console.error("Lift Log workout delete failed",err);
+      toast("Could not delete — check your connection.");
+    });
+  };
   var ve=document.getElementById("view-edit");
   if(ve)ve.onclick=function(){var w=completedForDateISO(dayDateISO(state.selected));if(w)openViewing(w);};
   Array.prototype.forEach.call(document.querySelectorAll("[data-view]"),function(b){
@@ -927,7 +945,15 @@ function bind(){
     if(saving.workout)return;
     var total=0;
     state.workout.exercises.forEach(function(ex){total+=ex.logged.length;});
-    if(!total){toast("Log at least one set first");return;}
+    if(!total){
+      var wid=state.workout.id;
+      state.workout=null;state.tab="plan";render();window.scrollTo(0,0);
+      toast("No sets logged — nothing to save");
+      if(wid)deleteWorkoutRecord(wid).then(function(){render();}).catch(function(err){
+        console.error("Lift Log empty-workout cleanup failed",err);
+      });
+      return;
+    }
     saving.workout=true;fin.disabled=true;fin.textContent="Saving…";
     queueWorkoutSave("finished").then(function(){
       saving.workout=false;state.workout=null;state.tab="cardio";toast("Workout saved. Great job!");render();window.scrollTo(0,0);
