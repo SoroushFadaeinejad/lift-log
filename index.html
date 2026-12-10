@@ -44,6 +44,14 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .mute{color:var(--mute)} .small{font-size:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;margin-bottom:14px;overflow-wrap:break-word}
 .excard{border-left:4px solid var(--acc)}
+.excard .exhead{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:0 0 6px;min-height:0;color:var(--ink)}
+.excard .exhead .n{width:38px;height:38px;border-radius:50%;background:var(--line);display:grid;place-items:center;font-weight:700;flex:none}
+.excard .exhead.done .n{background:var(--ok);color:var(--accink)}
+.excard .exhead .t{flex:1;display:flex;flex-direction:column;min-width:0}
+.excard .exhead .t b{font-size:18px}
+.excard .exhead .t small{color:var(--mute);font-size:14px;margin-top:2px}
+.excard .exhead .s{font:700 23px "Barlow Condensed",sans-serif;color:var(--acc);white-space:nowrap}
+.excard .exhead .arr{color:var(--acc);font-size:16px;flex:none}
 .chip.sel{background:var(--grad);color:var(--accink);border-color:transparent}
 .ws-toggle{display:flex;align-items:center;gap:8px;width:100%;text-align:left;color:var(--mute);font-weight:700;padding:12px 2px 0;min-height:44px}
 .coach{position:relative;overflow:hidden;padding-top:20px}
@@ -457,13 +465,19 @@ function workoutHtml(){
   '<p class="small mute" style="margin:4px 0 0">Rest timer</p></section>';
   w.exercises.forEach(function(ex,i){
     var isDone=ex.logged.length>=ex.sets;
-    h+='<button class="exrow'+(isDone?" done":"")+'" data-ex="'+i+'"><span class="n">'+(isDone?"✓":(i+1))+'</span>'+
-    '<span class="t"><b>'+esc(ex.name)+"</b><small>"+ex.sets+" sets × "+ex.reps+" reps"+(ex.note?" · "+esc(ex.note):"")+"</small></span>"+
-    '<span class="s">'+ex.logged.length+"/"+ex.sets+"</span></button>";
     if(state.openEx===i){
       var imgs=FORM[ex.name]||[];
       var eq=equipFor(ex.name);
       h+='<section class="card excard">';
+      h+='<button class="exhead'+(isDone?" done":"")+'" data-ex="'+i+'" aria-expanded="true"><span class="n">'+(isDone?"✓":(i+1))+'</span>'+
+      '<span class="t"><b>'+esc(ex.name)+"</b><small>"+ex.sets+" sets × "+ex.reps+" reps"+(ex.note?" · "+esc(ex.note):"")+"</small></span>"+
+      '<span class="s">'+ex.logged.length+"/"+ex.sets+'</span><span class="arr">▲</span></button>';
+    } else {
+      h+='<button class="exrow'+(isDone?" done":"")+'" data-ex="'+i+'"><span class="n">'+(isDone?"✓":(i+1))+'</span>'+
+      '<span class="t"><b>'+esc(ex.name)+"</b><small>"+ex.sets+" sets × "+ex.reps+" reps"+(ex.note?" · "+esc(ex.note):"")+"</small></span>"+
+      '<span class="s">'+ex.logged.length+"/"+ex.sets+"</span></button>";
+    }
+    if(state.openEx===i){
       if(CUES[ex.name])h+='<p style="margin-top:0">'+esc(CUES[ex.name])+"</p>";
       if(imgs.length){
         h+='<button class="chip" id="form-btn">'+(state.showForm?"Hide form":"Show form")+"</button>";
