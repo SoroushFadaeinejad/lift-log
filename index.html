@@ -111,6 +111,11 @@ input:focus,select:focus{border-color:var(--acc);outline:none}
 .stats b{display:block;font:700 29px "Barlow Condensed",sans-serif;color:var(--acc)}
 .hist{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 .hist:first-of-type{border-top:0}
+.lastwork{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:20px;padding:18px;margin-bottom:12px;color:inherit;font:inherit}
+.lastwork .lw-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.lastwork .lw-top b{font-size:21px}
+.lastwork .lw-sets{font:700 22px "Barlow Condensed",sans-serif;color:var(--acc);white-space:nowrap}
+.lastwork .lw-date{display:block;margin-top:6px;font-size:15px}
 .journal-toggle{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;text-align:left;color:inherit;font:inherit}
 .journal-action{display:inline-flex;align-items:center;gap:6px;font:700 15px Barlow,system-ui,sans-serif;color:var(--acc);border:1.5px solid var(--acc);border-radius:99px;padding:7px 14px;white-space:nowrap}
 .journal-chev{display:inline-block;transition:transform .2s ease}
@@ -920,13 +925,17 @@ function viewEditHtml(){
   return h;
 }
 function recentHtml(){
-  var items=HISTORY.slice(0,5);
-  if(!items.length)return "";
-  var h="<h3>Recent workouts</h3>";
-  items.forEach(function(w){
-    h+='<button class="hist" data-view="'+esc(w.id||"")+'"><span><b>'+esc(w.t)+'</b><br><span class="mute small">'+esc(w.d)+(w.status==="in-progress"?" · in progress":"")+'</span></span><span class="mute">'+histSets(w)+" sets</span></button>";
+  var todayISO=dateISOOf(today), best=null;
+  HISTORY.forEach(function(w){
+    if(!w.dateISO||w.dateISO>=todayISO)return;
+    if(histSets(w)<=0)return;
+    if(!best||w.dateISO>best.dateISO||(w.dateISO===best.dateISO&&(w.sortAt||0)>(best.sortAt||0)))best=w;
   });
-  h+='<button class="btn ghost wide" id="see-history">See all history</button>';
+  if(!best)return "";
+  var h="<h3>Last workout</h3>"+
+  '<button class="lastwork" data-view="'+esc(best.id||"")+'"><span class="lw-top"><b>'+esc(best.t)+'</b><span class="lw-sets">'+histSets(best)+' sets</span></span>'+
+  '<span class="lw-date mute">'+esc(best.d)+'</span></button>'+
+  '<button class="btn ghost wide" id="see-history">See all history</button>';
   return h;
 }
 function historyHtml(){
