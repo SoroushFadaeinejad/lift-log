@@ -497,11 +497,13 @@ function cardioHtml(){
 }
 function histSets(w){var n=0;w.ex.forEach(function(e){n+=e[1].length;});return n;}
 /* Past workouts: week checkmarks and view/edit, like the original app.
-   A day is done when HISTORY has a finished workout with that dateISO. */
+   A day is done when HISTORY has a finished workout with that dateISO
+   that has at least one set — a finished workout emptied of all sets
+   shows no checkmark. */
 function dayDateISO(i){var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+(i-dow));return dateISOOf(d);}
 function completedForDateISO(iso){
   var found=null;
-  HISTORY.forEach(function(w){if(!found&&w.dateISO===iso&&w.status==="finished")found=w;});
+  HISTORY.forEach(function(w){if(!found&&w.dateISO===iso&&w.status==="finished"&&histSets(w)>0)found=w;});
   return found;
 }
 function openViewing(w){
@@ -887,6 +889,25 @@ function bind(){
       var sets=state.viewing.ex[i]&&state.viewing.ex[i][1];
       if(!sets)return;
       sets.splice(j,1);
+      var total=0;
+      state.viewing.ex.forEach(function(e){total+=e[1].length;});
+      if(!total){
+        /* Last set gone: the workout is undone — remove the whole
+           workout instead of leaving an empty finished entry behind
+           (which would keep showing a checkmark for that day). */
+        var v=state.viewing, id=v.id||null;
+        state.viewing=null;state.tab="plan";render();window.scrollTo(0,0);
+        toast("Workout removed");
+        if(!id){
+          HISTORY=HISTORY.filter(function(w){return !(w.dateISO===v.dateISO&&w.t===v.t);});
+          render();return;
+        }
+        viewSaveChain.then(function(){return deleteWorkoutRecord(id);}).then(function(){render();}).catch(function(err){
+          console.error("Lift Log workout delete failed",err);
+          toast("Could not remove the workout — check your connection.");
+        });
+        return;
+      }
       render();
       saveViewing();
     };
