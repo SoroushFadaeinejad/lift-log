@@ -43,6 +43,9 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .sub{color:var(--mute);margin:2px 0 18px}
 .mute{color:var(--mute)} .small{font-size:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;margin-bottom:14px;overflow-wrap:break-word}
+.excard{border-left:4px solid var(--acc)}
+.chip.sel{background:var(--grad);color:var(--accink);border-color:transparent}
+.ws-toggle{display:flex;align-items:center;gap:8px;width:100%;text-align:left;color:var(--mute);font-weight:700;padding:12px 2px 0;min-height:44px}
 .coach{position:relative;overflow:hidden;padding-top:20px}
 .coach::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:var(--grad)}
 .say{font:700 27px/1.2 "Barlow Condensed","Arial Narrow",sans-serif;margin-top:4px}
@@ -226,7 +229,7 @@ HISTORY.forEach(function(w,i){
 });
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c){return{d:c[0],type:c[1],minutes:c[2],intensity:c[3],detail:c[4]};});
 var BODY_WEIGHTS=[{d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
-var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,showForm:false,phasePreview:false,
+var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,showForm:false,wsOpen:false,keepW:"",phasePreview:false,
   bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:true,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
@@ -242,6 +245,12 @@ var restTimer=null,cardioTimer=null;
 var restBy={},restEnd=0,restPaused=null,restEx="",restTotal=0,restFired=false;
 try{restBy=JSON.parse(localStorage.getItem("liftlog-restBy")||"{}")||{};}catch(e){restBy={};}
 function saveRestBy(){try{localStorage.setItem("liftlog-restBy",JSON.stringify(restBy));}catch(e){}}
+/* Weight setup (per-exercise). Equipment + dumbbell count, remembered per
+   exercise across workouts, reload, and resume. Persists in localStorage
+   under "liftlog-equipBy", same pattern as the rest-timer overrides. */
+var equipBy={};
+try{equipBy=JSON.parse(localStorage.getItem("liftlog-equipBy")||"{}")||{};}catch(e){equipBy={};}
+function saveEquipBy(){try{localStorage.setItem("liftlog-equipBy",JSON.stringify(equipBy));}catch(e){}}
 function restFor(ex){return ex&&restBy[ex.name]!==undefined?restBy[ex.name]:(ex&&ex.reps<=8?150:90);}
 function restRemainingSec(){
   if(restPaused!==null)return Math.ceil(restPaused/1000);
@@ -453,7 +462,8 @@ function workoutHtml(){
     '<span class="s">'+ex.logged.length+"/"+ex.sets+"</span></button>";
     if(state.openEx===i){
       var imgs=FORM[ex.name]||[];
-      h+='<section class="card">';
+      var eq=equipFor(ex.name);
+      h+='<section class="card excard">';
       if(CUES[ex.name])h+='<p style="margin-top:0">'+esc(CUES[ex.name])+"</p>";
       if(imgs.length){
         h+='<button class="chip" id="form-btn">'+(state.showForm?"Hide form":"Show form")+"</button>";
@@ -461,21 +471,40 @@ function workoutHtml(){
       }
       if(ex.logged.length){
         h+='<ul class="sets">'+ex.logged.map(function(s,j){
-          return "<li><span>Set "+(j+1)+"</span><b>"+esc(s.w)+" lb × "+esc(s.r)+' reps</b><button data-del="'+j+'" aria-label="Delete set '+(j+1)+'">×</button></li>';
+          var lw=(eq.equip==="dumbbells"&&Number(s.w)>0)?esc(s.w)+" lb ea × "+esc(s.r):esc(s.w)+" lb × "+esc(s.r);
+          return "<li><span>Set "+(j+1)+"</span><b>"+lw+' reps</b><button data-del="'+j+'" aria-label="Delete set '+(j+1)+'">×</button></li>';
         }).join("")+"</ul>";
       }
       var last=ex.logged[ex.logged.length-1];
       var prev=lastSessionFor(ex.name);
-      var prefill=last?last.w:(prev?prev.sets[prev.sets.length-1][0]:"");
+      var disp=prev?displaySets(prev,eq):null;
+      var prefill=state.keepW!==""?state.keepW:(last?last.w:(disp?disp[disp.length-1][0]:""));
       if(prev){
         var pd=parseDateLabel(prev.date);
-        h+='<p class="small mute" style="margin:12px 0 0">Last time, '+esc(MONTH_SHORT[pd.getMonth()]+" "+pd.getDate())+" ("+esc(daysAgoLabel(prev.date))+"): "+esc(prev.sets.map(setText).join(", "))+"</p>";
-        h+='<p class="tip" style="margin-top:6px">'+esc(lastSessionTip(ex,prev))+"</p>";
+        h+='<p class="small mute" style="margin:12px 0 0">Last time, '+esc(MONTH_SHORT[pd.getMonth()]+" "+pd.getDate())+" ("+esc(daysAgoLabel(prev.date))+"): "+esc(disp.map(function(s){return setTextDb(s,eq);}).join(", "))+"</p>";
+        h+='<p class="tip" style="margin-top:6px">'+esc(lastSessionTip(ex,{sets:disp}))+"</p>";
       }
-      h+='<div class="log"><label>Weight (lb)<input aria-label="Weight in pounds" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" placeholder="0" /></label>'+
+      var wLabel=eq.equip==="dumbbells"?"Weight per dumbbell (lb)":(eq.equip==="barbell"?"Total weight, bar included (lb)":"Weight (lb)");
+      h+='<div class="log"><label>'+wLabel+'<input aria-label="Weight in pounds" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" placeholder="0" /></label>'+
       '<label>Reps<input aria-label="Reps" id="in-r" inputmode="numeric" type="number" min="0" step="1" value="'+ex.reps+'" /></label>'+
+      (eq.equip==="dumbbells"?'<p class="small mute" id="ws-total" style="grid-column:1/-1;margin:0">'+esc(wsTotalText(Number(prefill)||0,eq.count||2))+"</p>":"")+
       '<div class="chips" style="grid-column:1/-1"><button class="chip" id="w-minus" type="button">− 5 lb</button><button class="chip" id="w-plus" type="button">+ 5 lb</button></div>'+
-      '<button class="btn" id="log-set">Log set</button></div></section>';
+      '<button class="btn" id="log-set">Log set</button></div>';
+      h+='<div style="margin-top:14px"><button class="ws-toggle" id="ws-toggle" type="button" aria-expanded="'+(state.wsOpen?"true":"false")+'">⚙️ Weight setup: '+esc(wsSummary(eq))+'</button>'+
+      (state.wsOpen?'<div id="ws-body">'+
+      '<p class="small mute" style="margin:10px 0 6px">Equipment</p>'+
+      '<div class="chips">'+
+      '<button class="chip'+(eq.equip==="barbell"?" sel":"")+'" data-equip="barbell" type="button">Barbell</button>'+
+      '<button class="chip'+(eq.equip==="dumbbells"?" sel":"")+'" data-equip="dumbbells" type="button">Dumbbells</button>'+
+      '<button class="chip'+(eq.equip==="machine"?" sel":"")+'" data-equip="machine" type="button">Machine or other</button>'+
+      '</div>'+
+      (eq.equip==="dumbbells"?'<p class="small mute" style="margin:10px 0 6px">Dumbbells in use</p>'+
+      '<div class="chips">'+
+      '<button class="chip'+((eq.count||2)===2?" sel":"")+'" data-count="2" type="button">2 dumbbells</button>'+
+      '<button class="chip'+((eq.count||2)===1?" sel":"")+'" data-count="1" type="button">1 dumbbell</button>'+
+      '</div>':"")+
+      '</div>':"")+
+      '</div></section>';
     }
   });
   h+='<button class="btn fin" id="finish">Finish workout</button>';
@@ -574,7 +603,7 @@ function resumeWorkout(w){
   }
   state.viewing=null;
   state.workout={id:w.id||null,title:w.t,dateISO:w.dateISO,sortAt:w.sortAt||new Date().getTime(),exercises:exs};
-  state.openEx=0;state.showForm=false;render();window.scrollTo(0,0);
+  state.openEx=0;state.showForm=false;state.wsOpen=false;state.keepW="";render();window.scrollTo(0,0);
   toast("Picked up where you left off — your sets are saved");
   return true;
 }
@@ -660,10 +689,68 @@ function historyHtml(){
 }
 
 function setText(s){return s[0]===0?"bodyweight \u00d7 "+s[1]:s[0]+" lb \u00d7 "+s[1];}
+/* Exercise name aliases: the plan uses full names, but the imported
+   history (from his Claude app) uses short names for some exercises.
+   The lookup matches either name; display names and history entries
+   are never renamed. */
+var NAME_ALIASES={"DB Bench Press":"Dumbbell Bench Press","DB Row":"Dumbbell Row","DB Flyes":"Dumbbell Flyes","DB Kickback":"Dumbbell Kickback","Hip Thrust":"Barbell Hip Thrust","Hip Abduction":"Hip Abduction Machine","Seated Hip Abductor":"Hip Abduction Machine","Incline DB Press":"Incline Dumbbell Press","Incline DB Curl":"Incline Dumbbell Curl","Close-Grip Bench":"Close-Grip Bench Press"};
+function canonName(n){return NAME_ALIASES[n]||n;}
+/* Weight setup (per-exercise equipment). Default by name: dumbbell names
+   → Dumbbells; barbell names and the big barbell lifts → Barbell;
+   everything else → Machine or other. One-arm moves (Row, Kickback)
+   default to 1 dumbbell, the rest to 2. */
+function defaultEquip(name){
+  var n=canonName(name);
+  if(/Dumbbell|DB/.test(n))return "dumbbells";
+  if(/Barbell/.test(n))return "barbell";
+  if(/Bench Press|Deadlift|Overhead Press/.test(n)||n==="Squat"||n==="Row")return "barbell";
+  return "machine";
+}
+function defaultDbCount(name){
+  var n=canonName(name);
+  if(/Row|Kickback/.test(n))return 1;
+  return 2;
+}
+function equipFor(name){
+  var cn=canonName(name),saved=equipBy[cn];
+  if(saved&&saved.equip)return {equip:saved.equip,count:(saved.count===1?1:2)};
+  return {equip:defaultEquip(cn),count:defaultDbCount(cn)};
+}
+/* Display sets for an exercise: for dumbbells the imported (seed) history
+   stores the TOTAL weight of all dumbbells, while sets logged in this app
+   store the per-dumbbell weight. Convert seed totals to per-dumbbell so
+   the card shows "121 lb ea", never "243 lb ea". App-logged sets are
+   already per-dumbbell and are never divided. */
+function displaySets(prev,eq){
+  if(!prev||!prev.sets)return prev?prev.sets:[];
+  if(!eq||eq.equip!=="dumbbells")return prev.sets;
+  var n=eq.count||2, isSeed=!prev.source||prev.source==="seed";
+  return prev.sets.map(function(s){
+    var w=s[0];
+    if(isSeed&&w>0)w=Math.floor(w/n);
+    return [w,s[1]];
+  });
+}
+function setTextDb(s,eq){
+  if(eq&&eq.equip==="dumbbells"){
+    if(s[0]===0)return "bodyweight × "+s[1];
+    return s[0]+" lb ea × "+s[1];
+  }
+  return setText(s);
+}
+function wsSummary(eq){
+  if(eq.equip==="dumbbells")return "Dumbbells · per dumbbell · "+(eq.count||2)+((eq.count||2)===1?" dumbbell":" dumbbells");
+  if(eq.equip==="barbell")return "Barbell · total weight";
+  return "Machine or other";
+}
+function wsTotalText(w,n){
+  return w+" lb × "+n+(n===1?" dumbbell":" dumbbells")+", Total weight: "+(w*n)+" lb";
+}
 function latestExercises(){
   var seen={},out=[];
   HISTORY.forEach(function(w){w.ex.forEach(function(e){
-    if(!seen[e[0]]){seen[e[0]]=true;out.push({name:e[0],date:w.d,sets:e[1]});}
+    var cn=canonName(e[0]);
+    if(!seen[cn]){seen[cn]=true;out.push({name:cn,date:w.d,sets:displaySets({sets:e[1],source:w.source},equipFor(cn))});}
   });});
   return out;
 }
@@ -677,14 +764,14 @@ function nextText(sets){
    that has this exercise. The current in-progress workout is excluded by
    id and by status, so "last time" is never today's unfinished sets. */
 function lastSessionFor(name){
-  var cur=state.workout,best=null;
+  var cur=state.workout,best=null,cn=canonName(name);
   HISTORY.forEach(function(w){
     if(w.status!=="finished")return;
     if(cur&&cur.id&&w.id===cur.id)return;
     var sets=null;
-    w.ex.forEach(function(e){if(!sets&&e[0]===name&&e[1].length)sets=e[1];});
+    w.ex.forEach(function(e){if(!sets&&canonName(e[0])===cn&&e[1].length)sets=e[1];});
     if(!sets)return;
-    if(!best||(Number(w.sortAt)||0)>(Number(best.sortAt)||0))best={date:w.d,dateISO:w.dateISO,sets:sets,sortAt:w.sortAt};
+    if(!best||(Number(w.sortAt)||0)>(Number(best.sortAt)||0))best={date:w.d,dateISO:w.dateISO,sets:sets,sortAt:w.sortAt,source:w.source||""};
   });
   return best;
 }
@@ -709,7 +796,8 @@ function lastSessionTip(ex,last){
 }
 function latestText(){
   return latestExercises().map(function(e){
-    return "- "+e.name+": "+e.sets.map(setText).join(", ")+" (next: "+nextText(e.sets)+")";
+    var eq=equipFor(e.name);
+    return "- "+e.name+": "+e.sets.map(function(s){return setTextDb(s,eq);}).join(", ")+" (next: "+nextText(e.sets)+")";
   }).join("\n");
 }
 function historyText(){
@@ -885,7 +973,8 @@ function answerTrainer(q){
     var key=words.length>1?words.slice(-2).join(" "):words[0];
     if(s.indexOf(key)>=0){
       var e=le[i];
-      return e.name+" — last time ("+e.date+"): "+e.sets.map(setText).join(", ")+". Next: "+nextText(e.sets)+".";
+      var eq2=equipFor(e.name);
+      return e.name+" — last time ("+e.date+"): "+e.sets.map(function(s){return setTextDb(s,eq2);}).join(", ")+". Next: "+nextText(e.sets)+".";
     }
   }
   if(/next weight|how much|add weight|heavier|go up|increase|should i (add|go)|next (set|lift)/.test(s))return weightsText();
@@ -984,6 +1073,15 @@ function coachHtml(){
   (BODY_WEIGHTS.length?'<p class="small mute">Last saved: '+esc(BODY_WEIGHTS[0].lb)+" lb · "+esc(BODY_WEIGHTS[0].d)+"</p>":'<p class="small mute">No weight saved yet.</p>')+"</section>"+backupHtml();
   return h;
 }
+/* Keep the dumbbell total line in step with the weight box. */
+function updateWsTotal(){
+  var t=document.getElementById("ws-total");if(!t)return;
+  var ex=state.workout&&state.openEx>=0?state.workout.exercises[state.openEx]:null;
+  if(!ex)return;
+  var eq=equipFor(ex.name);if(eq.equip!=="dumbbells")return;
+  var inp=document.getElementById("in-w");
+  t.textContent=wsTotalText(Number(inp?inp.value:0)||0,eq.count||2);
+}
 function bind(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-day]"),function(b){
     b.onclick=function(){
@@ -1005,7 +1103,7 @@ function bind(){
       if(e[0]===ex.name)ex.logged=e[1].map(function(s){return{w:s[0],r:s[1]};});
     });});
     state.workout={id:prior?prior.id:null,title:plan.title,dateISO:iso,sortAt:prior?prior.sortAt:now.getTime(),exercises:exs};
-    state.openEx=0;state.showForm=false;render();window.scrollTo(0,0);
+    state.openEx=0;state.showForm=false;state.wsOpen=false;state.keepW="";render();window.scrollTo(0,0);
     if(prior)toast("Picked up where you left off — your sets are saved");
   };
   var rw=document.getElementById("resume");
@@ -1102,7 +1200,7 @@ function bind(){
     };
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-ex]"),function(b){
-    b.onclick=function(){var i=Number(b.getAttribute("data-ex"));state.openEx=state.openEx===i?-1:i;state.showForm=false;render();};
+    b.onclick=function(){var i=Number(b.getAttribute("data-ex"));state.openEx=state.openEx===i?-1:i;state.showForm=false;state.wsOpen=false;state.keepW="";render();};
   });
   var fb=document.getElementById("form-btn");
   if(fb)fb.onclick=function(){state.showForm=!state.showForm;render();};
@@ -1112,6 +1210,7 @@ function bind(){
     if(w===""||r===""){toast("Add weight and reps first");return;}
     var loggedEx=state.workout.exercises[state.openEx];
     loggedEx.logged.push({w:w,r:r});
+    state.keepW="";
     startRest(loggedEx);
     render();toast("Saving set…");
     queueWorkoutSave("in-progress").then(function(){
@@ -1122,9 +1221,35 @@ function bind(){
     });
   };
   var wm=document.getElementById("w-minus");
-  if(wm)wm.onclick=function(){var inp=document.getElementById("in-w");if(!inp)return;var v=Number(inp.value)||0;inp.value=Math.max(0,v-5);};
+  if(wm)wm.onclick=function(){var inp=document.getElementById("in-w");if(!inp)return;var v=Number(inp.value)||0;inp.value=Math.max(0,v-5);updateWsTotal();};
   var wp=document.getElementById("w-plus");
-  if(wp)wp.onclick=function(){var inp=document.getElementById("in-w");if(!inp)return;var v=Number(inp.value)||0;inp.value=v+5;};
+  if(wp)wp.onclick=function(){var inp=document.getElementById("in-w");if(!inp)return;var v=Number(inp.value)||0;inp.value=v+5;updateWsTotal();};
+  var inw=document.getElementById("in-w");
+  if(inw)inw.addEventListener("input",function(){updateWsTotal();});
+  var wst=document.getElementById("ws-toggle");
+  if(wst)wst.onclick=function(){
+    var inp=document.getElementById("in-w");
+    if(inp&&inp.value!=="")state.keepW=inp.value;
+    state.wsOpen=!state.wsOpen;render();
+  };
+  Array.prototype.forEach.call(document.querySelectorAll("[data-equip]"),function(b){
+    b.onclick=function(){
+      var ex=state.workout&&state.openEx>=0?state.workout.exercises[state.openEx]:null;
+      if(!ex)return;
+      var cn=canonName(ex.name),cur=equipFor(cn);
+      equipBy[cn]={equip:b.getAttribute("data-equip"),count:cur.count};
+      saveEquipBy();state.keepW="";render();
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-count]"),function(b){
+    b.onclick=function(){
+      var ex=state.workout&&state.openEx>=0?state.workout.exercises[state.openEx]:null;
+      if(!ex)return;
+      var cn=canonName(ex.name),cur=equipFor(cn);
+      equipBy[cn]={equip:cur.equip,count:Number(b.getAttribute("data-count"))||2};
+      saveEquipBy();state.keepW="";render();
+    };
+  });
   Array.prototype.forEach.call(document.querySelectorAll("[data-del]"),function(b){
     b.onclick=function(){
       state.workout.exercises[state.openEx].logged.splice(Number(b.getAttribute("data-del")),1);render();
