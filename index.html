@@ -44,6 +44,8 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .mute{color:var(--mute)} .small{font-size:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;margin-bottom:14px;overflow-wrap:break-word}
 .excard{border-left:4px solid var(--acc)}
+.phasecard{border-left:4px solid var(--acc)}
+.phasecard .row>span{min-width:0}
 .excard .exhead{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:0 0 6px;min-height:0;color:var(--ink)}
 .excard .exhead .n{width:38px;height:38px;border-radius:50%;background:var(--line);display:grid;place-items:center;font-weight:700;flex:none}
 .excard .exhead.done .n{background:var(--ok);color:var(--accink)}
@@ -69,6 +71,7 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .btn:disabled{opacity:.65;cursor:wait}
 .sync{margin:4px 0 0;color:var(--mute)} .sync.err{color:#FF8FA5}
 .chip{background:var(--card);border:1.5px solid var(--acc);color:var(--acc);border-radius:99px;padding:8px 17px;min-height:48px}
+.phase-next{background:var(--grad);color:var(--accink);font-weight:700;font-size:16px;border-radius:12px;padding:10px 16px;white-space:nowrap;flex:none}
 .chip.on{background:var(--acc);color:var(--accink)}
 .chips{display:flex;flex-wrap:wrap;gap:10px}
 .strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:16px}
@@ -577,21 +580,21 @@ function phaseCardHtml(){
   var ph=phaseInfo();
   if(phaseState.number>=2){
     if(phaseSuggestionDue()){
-      return '<section class="card coach"><p class="tip">New phase</p><p class="say">6 weeks of Phase '+ph.phase+' done</p>'+
+      return '<section class="card coach phasecard"><p class="tip">New phase</p><p class="say">6 weeks of Phase '+ph.phase+' done</p>'+
       '<p class="mute">Time for a fresh phase. Your coach will build Phase '+(ph.phase+1)+' from how Phase '+ph.phase+' went — same split, new swaps. For now, keep lifting on this plan.</p>'+
       '<div class="phase-actions"><button class="btn ghost wide" id="phase-keep">Keep my current plan</button>'+
       '<button class="btn ghost wide" id="phase-later">Remind me later</button></div></section>';
     }
     if(state.phasePreview){
-      return '<section class="card coach"><p class="tip">What\'s next</p><p class="say">Phase '+(ph.phase+1)+' is not drafted yet</p>'+
+      return '<section class="card coach phasecard"><p class="tip">What\'s next</p><p class="say">Phase '+(ph.phase+1)+' is not drafted yet</p>'+
       '<p class="mute">Your coach drafts it from your Phase '+ph.phase+' lifts after 6 weeks. Nothing to preview yet.</p>'+
       '<button class="btn ghost wide" id="phase-preview-close">Close preview</button></section>';
     }
-    return '<section class="card"><div class="row"><span><b>Phase '+ph.phase+' · Week '+ph.week+' of 8</b><br><span class="mute small">'+esc(ph.focus)+'</span></span>'+
-    '<button class="chip" id="phase-preview">See what\'s next</button></div></section>';
+    return '<section class="card phasecard"><div class="row"><span><b>Phase '+ph.phase+' · Week '+ph.week+' of 8</b><br><span class="mute small">'+esc(ph.focus)+'</span></span>'+
+    '<button class="phase-next" id="phase-preview">See what\'s next</button></div></section>';
   }
   if(phaseSuggestionDue()){
-    return '<section class="card coach"><p class="tip">New phase ready</p><p class="say">Your coach suggests Phase 2</p>'+
+    return '<section class="card coach phasecard"><p class="tip">New phase ready</p><p class="say">Your coach suggests Phase 2</p>'+
     '<p class="mute">6 weeks of Phase 1 done. Same 6-day split, same goals. Heavy days stay 6–8 reps, Friday pump day moves to 12–15. Your weights, history, cardio and body weight all stay.</p>'+
     phaseChangesHtml()+
     '<div class="phase-actions"><button class="btn wide" id="phase-apply">Use this phase</button>'+
@@ -599,14 +602,14 @@ function phaseCardHtml(){
     '<button class="btn ghost wide" id="phase-later">Remind me later</button></div></section>';
   }
   if(state.phasePreview){
-    return '<section class="card coach"><p class="tip">What\'s next — preview</p><p class="say">Phase 2 draft</p>'+
+    return '<section class="card coach phasecard"><p class="tip">What\'s next — preview</p><p class="say">Phase 2 draft</p>'+
     '<p class="mute">A look ahead — nothing changes unless you tap "Use this phase" when it is ready '+phaseWhenText(ph)+'.</p>'+
     phaseChangesHtml()+
     '<p class="small mute">Same split, same goals. Heavy days 6–8 reps, Friday pump day 12–15. Same +5 lb rule, same bar weights.</p>'+
     '<button class="btn ghost wide" id="phase-preview-close">Close preview</button></section>';
   }
-  return '<section class="card"><div class="row"><span><b>Phase '+ph.phase+' · Week '+ph.week+' of 8</b><br><span class="mute small">'+esc(ph.focus)+' · New phase suggestion '+phaseWhenText(ph)+'</span></span>'+
-  '<button class="chip" id="phase-preview">See what\'s next</button></div></section>';
+  return '<section class="card phasecard"><div class="row"><span><b>Phase '+ph.phase+' · Week '+ph.week+' of 8</b><br><span class="mute small">'+esc(ph.focus)+' · New phase suggestion '+phaseWhenText(ph)+'</span></span>'+
+  '<button class="phase-next" id="phase-preview">See what\'s next</button></div></section>';
 }
 /* Done-day message on the Plan tab: when a workout day is already done,
    the Start workout button is replaced by one short message — good or bad
