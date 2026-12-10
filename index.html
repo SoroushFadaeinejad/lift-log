@@ -1189,6 +1189,29 @@ function todayLine(w){
 function nextLine(w){
   return w.next?("Next: "+w.next.day+" "+w.next.title+"."):null;
 }
+/* Rest mode: when Soroush is done for the day, the trainer stops pushing
+   the workout and switches to rest for tomorrow + recovery tips. */
+function tomorrowLine(w){
+  if(w.next)return "Rest now — tomorrow is "+w.next.day+" "+w.next.title+".";
+  return "Rest now — tomorrow is your rest day. Enjoy it.";
+}
+function recoveryTipsLine(w){
+  var tips="Eat your protein (135–170 g), drink water, sleep 7–9 hours.";
+  var muscles=(w.td&&(w.td.status==="done"||w.td.status==="today")&&w.td.title&&w.td.title!=="Workout")?w.td.title.toLowerCase():"";
+  if(muscles)tips+=" A light walk or easy stretch for your "+muscles+".";
+  else tips+=" A light walk or easy stretch if you feel like it.";
+  return tips+" No heavy work tonight.";
+}
+function restRecoveryLines(w){
+  return [tomorrowLine(w),recoveryTipsLine(w)];
+}
+function doneForTodayText(){
+  var w=trainerWeek(),lines=[];
+  if(w.td.status==="done")lines.push("Good work today, Soroush — "+w.td.title+" done, "+w.td.sets+" sets. That is the hard part done.");
+  else if(w.td.status==="rest")lines.push("Today is your rest day anyway, Soroush. Good — take it.");
+  else lines.push("Done for today — good work, Soroush.");
+  return lines.concat(restRecoveryLines(w)).join("\n");
+}
 function weekFeedbackText(){
   var w=trainerWeek(),lines=[];
   if(!w.done.length&&!w.skipped.length){
@@ -1202,8 +1225,11 @@ function weekFeedbackText(){
     lines.push("Soroush, you are on it this week — "+doneList(w.done)+". Keep this up.");
   }
   lines.push(todayLine(w));
-  var nx=nextLine(w); if(nx)lines.push(nx);
-  lines.push("Protein 135–170 g today. Sleep 7–9 hours. That is what builds it.");
+  if(w.td.status==="done")lines=lines.concat(restRecoveryLines(w));
+  else{
+    var nx=nextLine(w); if(nx)lines.push(nx);
+    lines.push("Protein 135–170 g today. Sleep 7–9 hours. That is what builds it.");
+  }
   return lines.join("\n");
 }
 function greetingText(){
@@ -1211,6 +1237,7 @@ function greetingText(){
   if(w.skipped.length)lines.push("Heads up — you skipped "+w.skipped.map(function(d){return d.day+" "+d.title;}).join(" and ")+". "+makeupPlan());
   else if(w.done.length)lines.push("This week you did "+doneList(w.done)+".");
   lines.push(todayLine(w));
+  if(w.td.status==="done")lines=lines.concat(restRecoveryLines(w));
   return lines.join("\n");
 }
 function todayText(){
@@ -1223,8 +1250,12 @@ function todayText(){
     var nx=nextLine(w); if(nx)lines.push(nx);
     return lines.join("\n");
   }
-  if(td.status==="done")lines.push("Today's "+plan.title+" is done — "+td.sets+" sets. Good work, Soroush.");
-  else lines.push("Today: "+plan.title+".");
+  if(td.status==="done"){
+    lines.push("Today's "+plan.title+" is done — "+td.sets+" sets. Good work, Soroush.");
+    lines=lines.concat(restRecoveryLines(w));
+    return lines.join("\n");
+  }
+  lines.push("Today: "+plan.title+".");
   var exs=[];
   plan.groups.forEach(function(g){g.exercises.forEach(function(e){exs.push(e.name+" "+e.sets+"x"+e.reps);});});
   lines.push(exs.join(", ")+".");
@@ -1242,6 +1273,7 @@ function weightsText(){
 }
 function tiredText(){
   var w=trainerWeek();
+  if(w.td.status==="done")return "You already did today, Soroush — rest now.\n"+restRecoveryLines(w).join("\n");
   var lines=["Tired is not the same as hurt. If you are just tired, go and do the first two sets light — most days you warm up and feel fine."];
   lines.push("If something really hurts, stop. Rest it. Sore is fine, sharp pain is not.");
   if(w.td.status==="today")lines.push("Today is "+w.td.title+" — go light if you go, but do not skip two days in a row.");
@@ -1262,13 +1294,14 @@ function howAmIDoingText(){
     lines.push("Nothing logged yet this week, Soroush. Too early to say — go do today and we will talk.");
   }
   lines.push(todayLine(w));
+  if(w.td.status==="done")lines=lines.concat(restRecoveryLines(w));
   return lines.join("\n");
 }
 function motivationText(){
   var w=trainerWeek(),lines=["I know. Some days you do not feel like it. Go anyway."];
   lines.push("You want visible abs and bigger glutes. That only happens if you show up.");
   if(w.td.status==="today")lines.push("Today is "+w.td.title+". Just start — one set. The rest follows.");
-  else if(w.td.status==="done")lines.push("You already did today. That is the hard part done.");
+  else if(w.td.status==="done"){lines.push("You already did today. That is the hard part done.");lines.push(recoveryTipsLine(w));}
   else lines.push("Today is your rest day — tomorrow is "+(w.next?w.next.day+" "+w.next.title:"your next workout")+". Be ready.");
   return lines.join("\n");
 }
@@ -1281,6 +1314,7 @@ function tomorrowText(){
   if(tm.status==="rest")lines.push("Tomorrow is your rest day. Take it.");
   else lines.push("Tomorrow: "+tm.day+" "+tm.title+".");
   lines.push(todayLine(w));
+  if(w.td.status==="done")lines.push(recoveryTipsLine(w));
   return lines.join("\n");
 }
 function trainerCardioText(){
@@ -1295,6 +1329,7 @@ function answerTrainer(q){
   s=s.replace(greet,"").trim();
   if(!s)return greetingText();
   if(/how are you|how('| a)re u|what'?s up|whats up|how'?s it going|how is it going|how are u/.test(s))return greetingText();
+  if(/\bdone\b|\bfinished\b|workout'?s done|just finished/.test(s))return doneForTodayText();
   if(/tired|exhausted|no energy|sleepy|worn out|drained/.test(s))return tiredText();
   if(/\bhurt\b|hurts|hurting|pain|injur|sore|ache|aching/.test(s))return hurtText();
   if(/can'?t go|cannot go|can not go|not going today|skip today|should i skip/.test(s))return tiredText();
