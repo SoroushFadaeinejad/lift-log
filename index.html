@@ -476,9 +476,39 @@ function restRemainingSec(){
   if(!restEnd)return 0;
   return Math.max(0,Math.ceil((restEnd-Date.now())/1000));
 }
+/* Rest-timer beep: one shared AudioContext, unlocked on the first tap
+   anywhere in the app. iOS Safari starts an AudioContext created without
+   a user gesture SUSPENDED, so a brand-new context at beep time stays
+   silent — the old code made a new one on every beep. Three louder
+   beeps (880 Hz, 0.3s each) so it cuts through music in another app
+   while Lift Log is on screen. If the phone is locked or Lift Log is
+   backgrounded, iOS pauses the browser and the beep cannot fire on
+   time — that needs a native app, not this website. */
+var beepCtx=null;
+function unlockAudio(){
+  try{
+    var AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return null;
+    if(!beepCtx)beepCtx=new AC();
+    if(beepCtx.state==="suspended")beepCtx.resume();
+    return beepCtx;
+  }catch(e){return null;}
+}
+document.addEventListener("pointerdown",unlockAudio);
+document.addEventListener("touchstart",unlockAudio);
 function restBeep(){
   try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}
-  try{var a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.value=.15;o.start();o.stop(a.currentTime+.35);}catch(e){}
+  try{
+    var a=unlockAudio();
+    if(!a)return;
+    var t=a.currentTime;
+    [0,0.45,0.9].forEach(function(off){
+      var o=a.createOscillator(),g=a.createGain();
+      o.connect(g);g.connect(a.destination);
+      o.frequency.value=880;g.gain.value=0.5;
+      o.start(t+off);o.stop(t+off+0.3);
+    });
+  }catch(e){}
 }
 function paintRest(){
   var bar=document.getElementById("rest");
