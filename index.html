@@ -636,10 +636,7 @@ function workoutHtml(){
   var h='<button class="chip" id="back">← Your week</button>'+
   "<h1 style='margin-top:14px'>"+esc(w.title)+"</h1><p class='sub'>One exercise at a time. You've got this.</p>"+
   '<section class="card"><div class="row"><b>'+done+" of "+target+' sets</b><span class="mute small">'+(target?Math.round(done/target*100):0)+'%</span></div>'+
-  '<div class="pbar"><i style="width:'+(target?done/target*100:0)+'%"></i></div>'+
-  '<div class="row" style="margin-top:14px"><span class="timer" id="rest-t">'+fmtT(restRemainingSec())+'</span>'+
-  '<span class="chips"><button class="chip" data-rest="60">60s</button><button class="chip" data-rest="90">90s</button><button class="chip" data-rest="120">2 min</button></span></div>'+
-  '<p class="small mute" style="margin:4px 0 0">Rest timer</p></section>';
+  '<div class="pbar"><i style="width:'+(target?done/target*100:0)+'%"></i></div></section>';
   w.exercises.forEach(function(ex,i){
     var isDone=ex.logged.length>=ex.sets;
     if(state.openEx===i){
