@@ -497,6 +497,7 @@ function completedForDateISO(iso){
 }
 function openViewing(w){
   if(!w)return;
+  if(state.workout){toast("Finish your current workout first");return;}
   state.viewing={id:w.id||null,d:w.d,dateISO:w.dateISO,sortAt:w.sortAt,t:w.t,
     ex:w.ex.map(function(e){return[e[0],e[1].map(function(s){return[s[0],s[1]];})];}),
     source:w.source||"",status:w.status||"finished"};
