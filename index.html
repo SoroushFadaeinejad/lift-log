@@ -82,6 +82,10 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .dbtn.done{background:rgba(47,224,139,.14);border-color:var(--ok)}
 .dbtn.done i{color:var(--ok);font-size:15px}
 .exrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin-bottom:12px;min-height:74px;color:var(--ink)}
+.ghead{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:none;padding:0;margin:22px 0 10px;color:var(--mute);font:700 21px "Barlow Condensed",sans-serif;cursor:pointer}
+.ghead b{flex:1;text-align:left}
+.ghead span{font-size:15px;font-weight:600;white-space:nowrap}
+.ghead .arr{font-size:16px;color:var(--acc)}
 .exrow .n{width:38px;height:38px;border-radius:50%;background:var(--line);display:grid;place-items:center;font-weight:700;flex:none}
 .exrow.done .n{background:var(--ok);color:var(--accink)} .exrow.done{border-color:var(--ok)}
 .exrow .t{flex:1;display:flex;flex-direction:column}
@@ -252,7 +256,7 @@ HISTORY.forEach(function(w,i){
 });
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c,i){var dt=parseDateLabel(c[0]);return{id:"seed-cardio-"+dateISOOf(dt)+"-"+slugify(c[1]),d:c[0],dateISO:dateISOOf(dt),sortAt:dt.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};});
 var BODY_WEIGHTS=[{id:"seed-body-weight-2026-12-04",d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
-var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,
+var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,
   bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:false,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
@@ -683,8 +687,10 @@ function planHtml(){
       h+='<button class="btn wide" id="start">Start workout</button>'+
       '<button class="btn ghost wide" id="make-rest">Make it a rest day</button></section>';
     }
-    plan.groups.forEach(function(g){
-      h+="<h3>"+esc(g.muscle)+"</h3>";
+    plan.groups.forEach(function(g,gi){
+      var gkey=state.selected+":"+gi, gopen=!!state.openGroups[gkey];
+      h+='<button class="ghead" data-group="'+gi+'" aria-expanded="'+(gopen?"true":"false")+'"><b>'+esc(g.muscle)+'</b><span>'+g.exercises.length+' exercise'+(g.exercises.length===1?"":"s")+'</span><span class="arr">'+(gopen?"▲":"▼")+'</span></button>';
+      if(!gopen)return;
       g.exercises.forEach(function(ex){
         h+='<div class="exrow"><span class="n">'+(ex.main?"★":"·")+'</span><span class="t"><b>'+esc(ex.name)+"</b>"+
         (ex.note?"<small>"+esc(ex.note)+"</small>":"")+'</span><span class="s">'+ex.sets+"×"+ex.reps+"</span></div>";
@@ -1518,6 +1524,13 @@ function bind(){
       var done=completedForDateISO(dayDateISO(i));
       if(done){openViewing(done);return;}
       state.selected=i;render();
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-group]"),function(b){
+    b.onclick=function(){
+      var key=state.selected+":"+b.getAttribute("data-group");
+      state.openGroups[key]=!state.openGroups[key];
+      render();
     };
   });
   var start=document.getElementById("start");
