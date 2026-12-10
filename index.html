@@ -144,6 +144,19 @@ textarea:focus{border-color:var(--acc)}
 .phase-actions{display:grid;gap:10px;margin-top:16px}
 .phase-actions .btn.wide{margin-bottom:0}
 .phase-actions .btn.ghost.wide{margin-bottom:0}
+/* Barbell plate diagram (collapsible, barbell only). Heavier plates are
+   taller/wider and blue; lighter ones are white. */
+.plates-viz{margin-top:12px}
+.plates-viz .barbell{position:relative;display:flex;align-items:center;justify-content:center;min-height:76px;overflow:hidden;padding:6px 0}
+.plates-viz .bb-bar{position:absolute;left:0;right:0;top:50%;height:6px;margin-top:-3px;background:#7A8DB0;border-radius:3px}
+.plates-viz .bb-side{display:flex;align-items:center;gap:2px;z-index:1;flex:0 1 auto;min-width:0}
+.plates-viz .bb-grip{width:44px;height:14px;background:#5A6B8C;border-radius:4px;z-index:1;flex:none}
+.plates-viz .bb-collar{width:8px;height:22px;background:#2A3550;border-radius:2px;z-index:1;flex:none}
+.plates-viz .bb-plate{display:flex;align-items:center;justify-content:center;border-radius:3px;font-weight:700;flex:0 1 auto;min-width:8px;z-index:1;white-space:nowrap}
+.plates-viz .bb-plate.heavy{background:var(--acc);color:#fff}
+.plates-viz .bb-plate.light{background:#E8ECF5;color:#0B1530}
+.plates-viz .bb-lines{margin:8px 0 0}
+.plates-viz .bb-lines p{margin:2px 0}
 </style>
 </head>
 <body>
@@ -237,7 +250,7 @@ HISTORY.forEach(function(w,i){
 });
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c,i){var dt=parseDateLabel(c[0]);return{id:"seed-cardio-"+dateISOOf(dt)+"-"+slugify(c[1]),d:c[0],dateISO:dateISOOf(dt),sortAt:dt.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};});
 var BODY_WEIGHTS=[{id:"seed-body-weight-2026-12-04",d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
-var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,showForm:false,wsOpen:false,keepW:"",phasePreview:false,
+var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,
   bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:false,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
@@ -678,6 +691,10 @@ function workoutHtml(){
       (eq.equip==="dumbbells"?'<p class="small mute" id="ws-total" style="grid-column:1/-1;margin:0">'+esc(wsTotalText(Number(prefill)||0,eq.count||2))+"</p>":"")+
       '<div class="chips" style="grid-column:1/-1"><button class="chip" id="w-minus" type="button">− 5 lb</button><button class="chip" id="w-plus" type="button">+ 5 lb</button></div>'+
       '<button class="btn" id="log-set">Log set</button></div>';
+      if(eq.equip==="barbell"){
+        h+='<div style="margin-top:12px"><button class="chip" id="plates-toggle" type="button" aria-expanded="'+(state.showPlates?"true":"false")+'">'+(state.showPlates?"Hide plates ▾":"Show plates ▸")+'</button>'+
+        (state.showPlates?'<div id="plates-body">'+platesHtml(Number(prefill)||0)+'</div>':"")+'</div>';
+      }
       h+='<div style="margin-top:14px"><button class="ws-toggle" id="ws-toggle" type="button" aria-expanded="'+(state.wsOpen?"true":"false")+'">⚙️ Weight setup: '+esc(wsSummary(eq))+'</button>'+
       (state.wsOpen?'<div id="ws-body">'+
       '<p class="small mute" style="margin:10px 0 6px">Equipment</p>'+
@@ -791,7 +808,7 @@ function resumeWorkout(w){
   }
   state.viewing=null;
   state.workout={id:w.id||null,title:w.t,dateISO:w.dateISO,sortAt:w.sortAt||new Date().getTime(),exercises:exs};
-  state.openEx=0;state.showForm=false;state.wsOpen=false;state.keepW="";render();window.scrollTo(0,0);
+  state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";render();window.scrollTo(0,0);
   toast("Picked up where you left off — your sets are saved");
   return true;
 }
@@ -933,6 +950,69 @@ function wsSummary(eq){
 }
 function wsTotalText(w,n){
   return w+" lb × "+n+(n===1?" dumbbell":" dumbbells")+", Total weight: "+(w*n)+" lb";
+}
+/* Barbell plate diagram. The bar is 45 lb; plates per side are the total
+   minus the bar, split in two, broken greedily largest-first from the
+   standard denominations. If the per-side weight cannot be made exactly,
+   the greedy plates are shown with the small remainder noted plainly —
+   never a combination that does not add up to the stated per-side total. */
+var BAR_LB=45, PLATE_DENOMS=[45,35,25,10,5,2.5];
+var PLATE_STYLE={45:{h:68,w:22,fs:11},35:{h:60,w:20,fs:11},25:{h:52,w:18,fs:10},10:{h:42,w:16,fs:10},5:{h:34,w:15,fs:9},2.5:{h:28,w:14,fs:9}};
+function roundLb(x){return Math.round(x*100)/100;}
+function fmtLb(x){var r=roundLb(x);return (Math.round(r*10)/10).toString();}
+function platesFor(totalW){
+  var w=Number(totalW)||0, perSide=roundLb((w-BAR_LB)/2), plates=[], rem=0;
+  if(perSide>0){
+    var left=perSide;
+    PLATE_DENOMS.forEach(function(d){
+      while(left>=d-1e-9){plates.push(d);left=roundLb(left-d);}
+    });
+    rem=roundLb(left);
+  }
+  return {total:w,perSide:perSide>0?perSide:0,plates:plates,remainder:rem};
+}
+function plateSideText(p){
+  if(!p.plates.length)return "no plates — just the bar";
+  var counts={}, groups=[];
+  p.plates.forEach(function(d){counts[d]=(counts[d]||0)+1;});
+  PLATE_DENOMS.forEach(function(d){
+    if(counts[d])groups.push(counts[d]+" × "+fmtLb(d)+" lb");
+  });
+  var sum=0;p.plates.forEach(function(d){sum+=d;});
+  var s=groups.join(" + ")+" = "+fmtLb(sum)+" lb";
+  if(p.remainder>0)s+=" (plus "+fmtLb(p.remainder)+" lb — no standard plate for this)";
+  return s;
+}
+function plateSideHtml(p,side){
+  /* Largest plate nearest the center grip. */
+  var ordered=p.plates.slice().sort(function(a,b){return b-a;});
+  if(side==="left")ordered.reverse();
+  return ordered.map(function(d){
+    var st=PLATE_STYLE[d];
+    return '<span class="bb-plate '+(d>=25?"heavy":"light")+'" style="height:'+st.h+'px;width:'+st.w+'px;font-size:'+st.fs+'px">'+fmtLb(d)+'</span>';
+  }).join("");
+}
+function platesHtml(totalW){
+  var p=platesFor(totalW);
+  var h='<div class="plates-viz"><div class="barbell"><span class="bb-bar"></span>'+
+    (p.plates.length?'<span class="bb-collar"></span>':"")+
+    '<span class="bb-side">'+plateSideHtml(p,"left")+'</span>'+
+    '<span class="bb-grip"></span>'+
+    '<span class="bb-side">'+plateSideHtml(p,"right")+'</span>'+
+    (p.plates.length?'<span class="bb-collar"></span>':"")+'</div>'+
+    '<div class="bb-lines"><p class="small">Bar: '+BAR_LB+' lb</p>'+
+    '<p class="small">Each side: '+esc(plateSideText(p))+'</p>'+
+    '<p class="small">Total: '+fmtLb(p.total)+' lb</p></div></div>';
+  return h;
+}
+/* Live update for the visible diagram: called on every weight-input
+   change and ±5 tap (via updateWsTotal). No full re-render, so the
+   weight box keeps focus. */
+function updatePlates(){
+  var body=document.getElementById("plates-body");
+  if(!body)return;
+  var inp=document.getElementById("in-w");
+  body.innerHTML=platesHtml(Number(inp?inp.value:0)||0);
 }
 function latestExercises(){
   var seen={},out=[];
@@ -1263,12 +1343,13 @@ function coachHtml(){
 }
 /* Keep the dumbbell total line in step with the weight box. */
 function updateWsTotal(){
-  var t=document.getElementById("ws-total");if(!t)return;
   var ex=state.workout&&state.openEx>=0?state.workout.exercises[state.openEx]:null;
   if(!ex)return;
-  var eq=equipFor(ex.name);if(eq.equip!=="dumbbells")return;
+  var eq=equipFor(ex.name);
   var inp=document.getElementById("in-w");
-  t.textContent=wsTotalText(Number(inp?inp.value:0)||0,eq.count||2);
+  var t=document.getElementById("ws-total");
+  if(t&&eq.equip==="dumbbells")t.textContent=wsTotalText(Number(inp?inp.value:0)||0,eq.count||2);
+  updatePlates();
 }
 function bind(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-day]"),function(b){
@@ -1291,7 +1372,7 @@ function bind(){
       if(e[0]===ex.name)ex.logged=e[1].map(function(s){return{w:s[0],r:s[1]};});
     });});
     state.workout={id:prior?prior.id:null,title:plan.title,dateISO:iso,sortAt:prior?prior.sortAt:now.getTime(),exercises:exs};
-    state.openEx=0;state.showForm=false;state.wsOpen=false;state.keepW="";render();window.scrollTo(0,0);
+    state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";render();window.scrollTo(0,0);
     if(prior)toast("Picked up where you left off — your sets are saved");
   };
   var rw=document.getElementById("resume");
@@ -1388,7 +1469,7 @@ function bind(){
     };
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-ex]"),function(b){
-    b.onclick=function(){var i=Number(b.getAttribute("data-ex"));state.openEx=state.openEx===i?-1:i;state.showForm=false;state.wsOpen=false;state.keepW="";render();};
+    b.onclick=function(){var i=Number(b.getAttribute("data-ex"));state.openEx=state.openEx===i?-1:i;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";render();};
   });
   var fb=document.getElementById("form-btn");
   if(fb)fb.onclick=function(){state.showForm=!state.showForm;render();};
@@ -1420,6 +1501,12 @@ function bind(){
     var inp=document.getElementById("in-w");
     if(inp&&inp.value!=="")state.keepW=inp.value;
     state.wsOpen=!state.wsOpen;render();
+  };
+  var plt=document.getElementById("plates-toggle");
+  if(plt)plt.onclick=function(){
+    var inp=document.getElementById("in-w");
+    if(inp&&inp.value!=="")state.keepW=inp.value;
+    state.showPlates=!state.showPlates;render();
   };
   Array.prototype.forEach.call(document.querySelectorAll("[data-equip]"),function(b){
     b.onclick=function(){
