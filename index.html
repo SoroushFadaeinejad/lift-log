@@ -465,8 +465,16 @@ function workoutHtml(){
         }).join("")+"</ul>";
       }
       var last=ex.logged[ex.logged.length-1];
-      h+='<div class="log"><label>Weight (lb)<input aria-label="Weight in pounds" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+(last?esc(last.w):"")+'" placeholder="0" /></label>'+
+      var prev=lastSessionFor(ex.name);
+      var prefill=last?last.w:(prev?prev.sets[prev.sets.length-1][0]:"");
+      if(prev){
+        var pd=parseDateLabel(prev.date);
+        h+='<p class="small mute" style="margin:12px 0 0">Last time, '+esc(MONTH_SHORT[pd.getMonth()]+" "+pd.getDate())+" ("+esc(daysAgoLabel(prev.date))+"): "+esc(prev.sets.map(setText).join(", "))+"</p>";
+        h+='<p class="tip" style="margin-top:6px">'+esc(lastSessionTip(ex,prev))+"</p>";
+      }
+      h+='<div class="log"><label>Weight (lb)<input aria-label="Weight in pounds" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" placeholder="0" /></label>'+
       '<label>Reps<input aria-label="Reps" id="in-r" inputmode="numeric" type="number" min="0" step="1" value="'+ex.reps+'" /></label>'+
+      '<div class="chips" style="grid-column:1/-1"><button class="chip" id="w-minus" type="button">− 5 lb</button><button class="chip" id="w-plus" type="button">+ 5 lb</button></div>'+
       '<button class="btn" id="log-set">Log set</button></div></section>';
     }
   });
@@ -664,6 +672,40 @@ function nextText(sets){
   sets.forEach(function(s){if(s[0]>top)top=s[0];if(s[1]<12)all12=false;});
   if(top===0)return "bodyweight";
   return (all12?top+5:top)+" lb";
+}
+/* Last time: the most recent FINISHED session before the current workout
+   that has this exercise. The current in-progress workout is excluded by
+   id and by status, so "last time" is never today's unfinished sets. */
+function lastSessionFor(name){
+  var cur=state.workout,best=null;
+  HISTORY.forEach(function(w){
+    if(w.status!=="finished")return;
+    if(cur&&cur.id&&w.id===cur.id)return;
+    var sets=null;
+    w.ex.forEach(function(e){if(!sets&&e[0]===name&&e[1].length)sets=e[1];});
+    if(!sets)return;
+    if(!best||(Number(w.sortAt)||0)>(Number(best.sortAt)||0))best={date:w.d,dateISO:w.dateISO,sets:sets,sortAt:w.sortAt};
+  });
+  return best;
+}
+function daysAgoLabel(label){
+  if(!label)return "";
+  var d=parseDateLabel(label);
+  if(isNaN(d.getTime())||d.getTime()===0)return "";
+  var now=new Date(today.getFullYear(),today.getMonth(),today.getDate());
+  var days=Math.round((now.getTime()-d.getTime())/864e5);
+  if(days<=0)return "today";
+  if(days===1)return "yesterday";
+  return days+" days ago";
+}
+function lastSessionTip(ex,last){
+  var top=0,all12=true;
+  last.sets.forEach(function(s){if(s[0]>top)top=s[0];if(s[1]<12)all12=false;});
+  if(top===0){
+    return all12?"You hit 12 on every set last time — add weight if you can, or go for more reps.":"Close. Stay bodyweight and get all "+ex.sets+" sets to "+ex.reps+" reps first.";
+  }
+  if(all12)return "You hit 12 on every set last time — add 5 lb, go to "+(top+5)+" lb.";
+  return "Close. Stay at "+top+" lb and get all "+ex.sets+" sets to "+ex.reps+" reps before adding weight.";
 }
 function latestText(){
   return latestExercises().map(function(e){
@@ -1079,6 +1121,10 @@ function bind(){
       toast("Set not saved — check your connection, then log or finish again.");
     });
   };
+  var wm=document.getElementById("w-minus");
+  if(wm)wm.onclick=function(){var inp=document.getElementById("in-w");if(!inp)return;var v=Number(inp.value)||0;inp.value=Math.max(0,v-5);};
+  var wp=document.getElementById("w-plus");
+  if(wp)wp.onclick=function(){var inp=document.getElementById("in-w");if(!inp)return;var v=Number(inp.value)||0;inp.value=v+5;};
   Array.prototype.forEach.call(document.querySelectorAll("[data-del]"),function(b){
     b.onclick=function(){
       state.workout.exercises[state.openEx].logged.splice(Number(b.getAttribute("data-del")),1);render();
