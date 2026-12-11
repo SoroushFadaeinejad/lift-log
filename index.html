@@ -577,7 +577,7 @@ var restTimer=null,cardioTimer=null;
    override, else 150s when target reps are 8 or fewer (heavy), else 90s.
    Overrides persist in localStorage under "liftlog-restBy". The fixed
    #rest bar lives outside #app, so it keeps counting across tabs. */
-var restBy={},restEnd=0,restPaused=null,restEx="",restTotal=0,restFired=false;
+var restBy={},restEnd=0,restPaused=null,restEx="",pushExName="",restTotal=0,restFired=false;
 try{restBy=JSON.parse(localStorage.getItem("liftlog-restBy")||"{}")||{};}catch(e){restBy={};}
 function saveRestBy(){try{localStorage.setItem("liftlog-restBy",JSON.stringify(restBy));}catch(e){}}
 /* Weight setup (per-exercise). Equipment + dumbbell count, remembered per
@@ -949,12 +949,33 @@ function osCancelCurrent(){
   return osCancelId(id,end);
 }
 function osEnqueue(fn){pushChain=pushChain.then(fn,fn).catch(function(){});return pushChain;}
-function osDoSchedule(seq,end){
+/* iOS shows our headings title first, then adds "from Lift Log" itself
+   (the Home Screen app name; not editable per message), then the body.
+   So the exercise name goes in headings. pushExName is kept separate
+   from restEx: switching exercises mid-rest renames the notification
+   without moving the timer's per-exercise rest-length override. */
+function pushTitle(name){
+  var t=String(name||"").replace(/[\u0000-\u001f\u007f]+/g," ").replace(/\s+/g," ").trim();
+  if(!t)return "Lift Log";
+  return t.length>80?t.slice(0,79).trim()+"…":t;
+}
+function pushExerciseChanged(name){
+  if(!name||(!restEnd&&restPaused===null)||pushExName===name)return;
+  pushExName=name;
+  /* Paused: resume will schedule with the new name. Running: one
+     debounced cancel+reschedule at the exact same end (repeated taps
+     collapse into one, and cancelling frees its rate-cap slot). Too
+     close to the end, leave the already-scheduled push alone rather
+     than risk losing it. */
+  if(restPaused===null&&restEnd-Date.now()>10000)pushSchedule(restEnd,2000);
+  else saveSpot();
+}
+function osDoSchedule(seq,end,title){
   if(seq!==pushSeq)return Promise.resolve();
   return osCancelCurrent().then(function(){
     if(seq!==pushSeq||!osReady()||end-Date.now()<3000||!osRateOk(end))return;
     var body={app_id:OS_APP_ID,target_channel:"push",include_subscription_ids:[osSubId],
-      headings:{en:"Lift Log"},contents:{en:"Rest done, next set"},
+      headings:{en:title},contents:{en:"Rest done, next set"},
       url:"https://soroushfadaeinejad.github.io/lift-log/?restore=1",
       send_after:new Date(end).toISOString(),ttl:300,web_push_topic:"lift-log-rest",
       idempotency_key:osUuid()};
@@ -969,10 +990,10 @@ function osDoSchedule(seq,end){
 }
 function pushSchedule(end,debounceMs){
   saveSpot();
-  var seq=++pushSeq;
+  var seq=++pushSeq,title=pushTitle(pushExName||restEx);
   if(pushDebounce)clearTimeout(pushDebounce);
   pushConfirmedEnd=0;
-  pushDebounce=setTimeout(function(){pushDebounce=null;osEnqueue(function(){return osDoSchedule(seq,end);});},debounceMs||0);
+  pushDebounce=setTimeout(function(){pushDebounce=null;osEnqueue(function(){return osDoSchedule(seq,end,title);});},debounceMs||0);
 }
 function pushCancel(){
   saveSpot();
@@ -1071,7 +1092,7 @@ function paintRest(){
   }
 }
 function startRest(ex,secs){
-  restEx=ex?ex.name:"";
+  restEx=ex?ex.name:"";pushExName=restEx;
   restTotal=secs||restFor(ex);
   restEnd=Date.now()+restTotal*1000;
   restPaused=null;restFired=false;
@@ -1090,7 +1111,7 @@ function pauseRest(){
   else if(restPaused!==null&&restPaused>0){restEnd=Date.now()+restPaused;restPaused=null;restFired=false;}
   paintRest();if(restPaused!==null)pushCancel();else if(restEnd)pushSchedule(restEnd,0);
 }
-function skipRest(){restEnd=0;restPaused=null;paintRest();pushCancel();}
+function skipRest(){restEnd=0;restPaused=null;pushExName="";paintRest();pushCancel();}
 /* Keep screen awake (Wake Lock API): a toggle in the workout view lets
    Soroush choose each workout whether the screen stays on, so the rest
    timer stays visible and the beep can fire. Default off, never persisted
@@ -1547,7 +1568,7 @@ function saveSpot(){
       showForm:!!state.showForm,wsOpen:!!state.wsOpen,showPlates:!!state.showPlates,
       journalOpen:!!state.journalOpen,earnedOpen:!!state.earnedOpen,
       phasePreview:!!state.phasePreview,cardioSec:state.cardioSec||0,
-      rest:{end:restEnd||0,paused:restPaused,ex:restEx||"",total:restTotal||0},
+      rest:{end:restEnd||0,paused:restPaused,ex:restEx||"",pushEx:pushExName||"",total:restTotal||0},
       scroll:spotScroll!==null?spotScroll:(window.scrollY||document.documentElement.scrollTop||0)
     }));
   }catch(e){}
@@ -1608,9 +1629,9 @@ function applySpot(spot,finalTry){
      without beeping again — the notification already did that job. */
   var r=spot.rest||{};
   if(r.paused!==null&&r.paused!==undefined&&Number(r.paused)>0){
-    restPaused=Number(r.paused);restEnd=0;restEx=r.ex||"";restTotal=Number(r.total)||0;restFired=false;
+    restPaused=Number(r.paused);restEnd=0;restEx=r.ex||"";pushExName=r.pushEx||restEx;restTotal=Number(r.total)||0;restFired=false;
   }else if(Number(r.end)>Date.now()-10*60*1000){
-    restEnd=Number(r.end);restPaused=null;restEx=r.ex||"";restTotal=Number(r.total)||0;
+    restEnd=Number(r.end);restPaused=null;restEx=r.ex||"";pushExName=r.pushEx||restEx;restTotal=Number(r.total)||0;
     restFired=restEnd<=Date.now();
   }
   spotScroll=Number(spot.scroll)||0;
@@ -2861,7 +2882,7 @@ function bind(){
     };
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-ex]"),function(b){
-    b.onclick=function(){var i=Number(b.getAttribute("data-ex"));state.openEx=state.openEx===i?-1:i;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";state.removeConfirmEx=-1;render();};
+    b.onclick=function(){var i=Number(b.getAttribute("data-ex"));state.openEx=state.openEx===i?-1:i;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";state.removeConfirmEx=-1;if(state.openEx>=0&&state.workout&&state.workout.exercises[i])pushExerciseChanged(state.workout.exercises[i].name);render();};
   });
   /* "Add an exercise": search the catalog as he types (results update
      live, no full re-render, so the box keeps focus), tap a match to
@@ -2909,7 +2930,7 @@ function bind(){
     state.workout.exercises.push({name:name,sets:sets,reps:reps,note:"",logged:[],added:true,muscle:muscle});
     /* Re-adding clears an earlier removal tombstone for this exercise. */
     clearRemovedAddedEx(state.workout.dateISO,state.workout.title,name);
-    state.openEx=state.workout.exercises.length-1;
+    state.openEx=state.workout.exercises.length-1;pushExerciseChanged(name);
     state.addEx={q:"",sets:3,reps:10,muscle:"Auto"};
     state.removeConfirmEx=-1;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";
     render();
