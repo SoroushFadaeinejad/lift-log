@@ -670,16 +670,21 @@ var phaseDirtyLocal=false;
    notification tap can each be a different anonymous account with its
    own localStorage, so a full workout saved perfectly in one copy is
    invisible in the other. There is no real login provider enabled to
-   unify them from code alone, so the app now knows Soroush's main
-   account and the other account his Dec 10/11 workouts landed in,
-   remembers which account THIS copy is (so the guard works offline
-   and before Firebase answers), and refuses to log in the wrong copy
-   instead of silently saving where he will never see it. A brand-new
-   account is blocked too until he says it is his usual Lift Log, so a
+   unify them from code alone, so the app knows which account is
+   which. Soroush chose his Home Screen icon as his real Lift Log
+   (Dec 11): that is the copy he logs in, where his Dec 10 and Dec 11
+   workouts and his rest notifications already live. The browser copy
+   is the wrong one. The app remembers which account THIS copy is (so
+   the guard works offline and before Firebase answers) and refuses to
+   log in the browser copy instead of silently saving where he will
+   never see it. The decision is always by the account itself, never
+   by a remembered blocked/approved flag, so a copy blocked under the
+   old rule is free again the moment this code loads. A brand-new
+   account is blocked too until he says it is his real Lift Log, so a
    fresh context can never quietly become a third copy, and he is
-   never locked out if iOS ever resets his usual copy. */
-var MAIN_UID="1aKx2wX4wXRz2kg5ckRp08FfBE02";
-var WRONG_UID="WGnrtOTR1DeoVt3EUBrJjT9anMg2";
+   never locked out if iOS ever resets his Home Screen copy. */
+var MAIN_UID="WGnrtOTR1DeoVt3EUBrJjT9anMg2"; /* Home Screen app: the real Lift Log */
+var WRONG_UID="1aKx2wX4wXRz2kg5ckRp08FfBE02"; /* browser copy */
 var knownUid="";
 try{knownUid=localStorage.getItem("liftlog-uid-v1")||"";}catch(e){}
 function rememberUid(uid){knownUid=uid||knownUid;try{if(knownUid)localStorage.setItem("liftlog-uid-v1",knownUid);}catch(e){}}
@@ -700,11 +705,11 @@ function copyWhere(){
 function copyGuardHtml(){
   var k=copyKind();if(k!=="wrong"&&k!=="unknown")return "";
   if(k==="wrong")return '<section class="copy-guard" role="alert"><h2>Wrong copy of Lift Log</h2>'+
-    '<p><b>Do not log here.</b> This is the other copy ('+copyWhere()+'). Workouts saved here do not show in your usual Lift Log. That is what happened on Dec 10 and Dec 11.</p>'+
-    '<p>Close this, then open Lift Log the other way — the way where you see your workouts. You can look here, but saving is off.</p></section>';
-  return '<section class="copy-guard" role="alert"><h2>Is this your usual Lift Log?</h2>'+
-    '<p>This copy ('+copyWhere()+') is signed in as a new account, so saving is off. If this is not where you usually see your workouts, close it and open Lift Log the usual way.</p>'+
-    '<button class="btn wide" id="copy-approve">This is my usual Lift Log</button></section>';
+    '<p><b>Do not log here.</b> This is the browser copy. Your real Lift Log is your Home Screen icon, and workouts saved here do not show there.</p>'+
+    '<p>Close this, then open Lift Log from your Home Screen icon. You can look here, but saving is off.</p></section>';
+  return '<section class="copy-guard" role="alert"><h2>Is this your real Lift Log?</h2>'+
+    '<p>This copy ('+copyWhere()+') is signed in as a new account, so saving is off. If this is not your Home Screen icon, close it and open Lift Log from your Home Screen icon.</p>'+
+    '<button class="btn wide" id="copy-approve">This is my real Lift Log</button></section>';
 }
 /* Append-only journal on this phone: every workout save is added here
    and merges/sync never rewrite it, so the sets as logged survive even
@@ -806,6 +811,28 @@ function clearDeletedWorkoutFor(record){
   });
   if(record.id&&!deletedWorkouts.some(function(t){return t.id===record.id;}))
     deletedWorkoutIds=deletedWorkoutIds.filter(function(x){return x!==record.id;});
+}
+/* One-time migration (Dec 11): the browser copy held exactly one
+   workout the Home Screen copy did not — a small Dec 9 Glutes and legs
+   record, 3 sets of Barbell Hip Thrust. Bring it into the Home Screen
+   account only, under its original document id, and only if it is
+   missing. A deletion tombstone wins, so if Soroush deletes it later
+   this never brings it back, and no other account ever gets it. */
+var MIGRATED_DEC9={id:"vEupi9Mf4EHXrA3QQKxm",d:"Wed, Dec 9, 2026",dateISO:"2026-12-09",
+  sortAt:1796885001360,t:"Glutes and legs",ex:[["Barbell Hip Thrust",[[10,8],[10,8],[10,8]]]],
+  source:"app",status:"finished",revAt:0};
+function migrateDec9Workout(){
+  if(knownUid!==MAIN_UID)return null;
+  var rec=JSON.parse(JSON.stringify(MIGRATED_DEC9));
+  if(isDeletedWorkout(rec)||deletedWorkoutIds.indexOf(rec.id)>=0)return null;
+  var have=false;
+  HISTORY.forEach(function(w){
+    if(w.id===rec.id||(w.dateISO===rec.dateISO&&w.t===rec.t))have=true;
+  });
+  if(have)return null;
+  HISTORY.unshift(rec);
+  sortNewestFirst(HISTORY);
+  return rec;
 }
 function stampWorkoutRev(record){
   /* Strictly newer than every copy this phone knows (its own, HISTORY,
@@ -1106,6 +1133,7 @@ function syncLocalToFirebase(merged){
     if(d.phaseDirtyLocal)phaseDirtyLocal=true;
     sortNewestFirst(HISTORY);sortNewestFirst(CARDIO_HISTORY);sortNewestFirst(BODY_WEIGHTS);
   }
+  migrateDec9Workout(); /* Home Screen copy only; sync pushes it up */
   writeLocal();
 })();
 function restFor(ex){
@@ -1746,8 +1774,14 @@ function histSets(w){var n=0;w.ex.forEach(function(e){n+=e[1].length;});return n
    shows no checkmark. */
 function dayDateISO(i){var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+(i-dow));return dateISOOf(d);}
 function completedForDateISO(iso){
+  /* Two finished workouts can share a day (Dec 9: Shoulders and arms
+     plus the small migrated Glutes record). The checkmark and
+     view/edit open the fuller one, never the small extra. */
   var found=null;
-  HISTORY.forEach(function(w){if(!found&&w.dateISO===iso&&w.status==="finished"&&histSets(w)>0)found=w;});
+  HISTORY.forEach(function(w){
+    if(w.dateISO!==iso||w.status!=="finished"||histSets(w)<=0)return;
+    if(!found||histSets(w)>histSets(found)||(histSets(w)===histSets(found)&&(w.sortAt||0)>(found.sortAt||0)))found=w;
+  });
   return found;
 }
 function openViewing(w){
@@ -1767,7 +1801,10 @@ function openViewing(w){
 function inProgressWorkout(){
   var found=null;
   HISTORY.forEach(function(w){
-    if(w.status==="in-progress"&&(!found||(w.sortAt||0)>(found.sortAt||0)))found=w;
+    /* An empty in-progress shell (0 sets, e.g. Dec 10) is not a
+       workout: no Resume card, and it hides nothing. The record
+       itself is left alone. */
+    if(w.status==="in-progress"&&histSets(w)>0&&(!found||(w.sortAt||0)>(found.sortAt||0)))found=w;
   });
   return found;
 }
@@ -2028,7 +2065,7 @@ function recentHtml(){
   HISTORY.forEach(function(w){
     if(!w.dateISO||w.dateISO>=todayISO)return;
     if(histSets(w)<=0)return;
-    if(!best||w.dateISO>best.dateISO||(w.dateISO===best.dateISO&&(w.sortAt||0)>(best.sortAt||0)))best=w;
+    if(!best||w.dateISO>best.dateISO||(w.dateISO===best.dateISO&&(histSets(w)>histSets(best)||(histSets(w)===histSets(best)&&(w.sortAt||0)>(best.sortAt||0)))))best=w;
   });
   if(!best)return "";
   var h='<button class="lastwork" data-view="'+esc(best.id||"")+'"><b class="card-heading lw-heading">Last workout</b>'+
@@ -2040,6 +2077,7 @@ function recentHtml(){
 function historyHtml(){
   var h="<h3 style='margin-top:18px'>Past workouts</h3>";
   HISTORY.forEach(function(w){
+    if(histSets(w)<=0)return; /* empty shell: not a past workout */
     h+='<div class="histd"><div class="hist-head"><span><b>'+esc(w.t)+'</b><small>'+esc(w.d)+(w.status==="in-progress"?" · in progress":"")+'</small></span><span class="s">'+histSets(w)+' sets</span>'+(w.id?'<button class="chip" data-view="'+esc(w.id)+'">View / edit</button>':"")+'</div>';
     w.ex.forEach(function(e){
       h+='<div class="ex"><b>'+esc(e[0])+'</b><span>'+e[1].map(function(s){return s[0]===0?"bodyweight × "+s[1]:s[0]+" lb × "+s[1];}).join(" · ")+"</span></div>";
@@ -3181,7 +3219,7 @@ function coachHtml(){
   var sets=0;HISTORY.forEach(function(w){sets+=histSets(w);});
   var cmin=0;CARDIO_HISTORY.forEach(function(c){cmin+=Number(c.minutes)||0;});
   var j='<section class="card journal-card"><h2><button type="button" class="journal-toggle" id="journal-toggle" aria-expanded="'+(state.journalOpen?"true":"false")+'" aria-controls="journal-body"><span>Journal</span><span class="journal-action"><span id="journal-action-label">'+(state.journalOpen?"Hide":"Show")+'</span> <span class="journal-chev" aria-hidden="true">▾</span></span></button></h2>'+
-  '<p class="small mute" id="journal-summary" style="margin:8px 0 0">'+HISTORY.length+" past workouts · "+CARDIO_HISTORY.length+' cardio sessions</p>'+
+  '<p class="small mute" id="journal-summary" style="margin:8px 0 0">'+HISTORY.filter(function(w){return histSets(w)>0;}).length+" past workouts · "+CARDIO_HISTORY.length+' cardio sessions</p>'+
   '<p class="small sync'+(state.sync==="error"?" err":"")+'" id="sync-status" role="status">'+esc(syncText())+"</p>"+
   '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+historyHtml()+"</div></section>";
   var tw=trainerWeek();
@@ -4043,6 +4081,8 @@ function initFirebase(){
        version of each workout, then push the local-only changes up. */
     var merged=mergeLocalWithFirebase(data);
     HISTORY=merged.workouts;
+    var migrated=migrateDec9Workout();
+    if(migrated)merged.workoutsToPush.push(migrated);
     CARDIO_HISTORY=merged.cardio;
     BODY_WEIGHTS=merged.bodyWeights;
     if(data.phase&&data.phase.number){
