@@ -1418,7 +1418,7 @@ function workoutHtml(){
 }
 function cardioHtml(){
   var ct=cardioToday();
-  var h='<header class="tab-hero"><h1>Cardio <span class="emo">❤️</span></h1><p class="sub">Good for your heart. Easy does it.</p>'+noticeHtml()+"</header>"+
+  var h='<header class="tab-hero"><h1>Cardio <span class="emo">❤️</span></h1><p class="sub">Good for your heart. Easy does it.</p>'+(watchSyncReady?'<p class="small mute">Apple Watch connected. Gym cardio comes here automatically.</p>':"")+noticeHtml()+"</header>"+
   '<section class="card coach"><p class="tip">Today</p><p class="say">'+esc(ct.type)+"</p>"+
   '<p class="mute">'+ct.minutes+" min · "+ct.intensity+". "+esc(ct.detail)+"</p>"+
   '<div class="row cardio-timer-row"><span class="timer" id="cardio-t">'+fmtT(state.cardioSec)+'</span>'+
@@ -1431,7 +1431,7 @@ function cardioHtml(){
   var doneToday=CARDIO_HISTORY.filter(function(c){return c.dateISO===dateISOOf(today);});
   if(doneToday.length){
     h+='<section class="card"><h2>Done today</h2>'+doneToday.map(function(c){
-      return '<div class="hist"><b>'+esc(c.type)+'</b><span class="mute">'+esc(c.minutes)+" min · "+esc(c.intensity)+"</span></div>";
+      return '<div class="hist"><b>'+esc(c.type)+'</b><span class="mute">'+esc(c.minutes)+" min"+(c.intensity?" · "+esc(c.intensity):"")+"</span></div>";
     }).join("")+"</section>";
   }
   return h;
@@ -1610,7 +1610,7 @@ function historyHtml(){
   });
   h+="<h3>Past cardio</h3>";
   CARDIO_HISTORY.forEach(function(c){
-    h+='<div class="hist"><span><b>'+esc(c.type)+'</b><br><span class="mute small">'+esc(c.d)+(c.detail?" · "+esc(c.detail):"")+'</span></span><span class="mute">'+esc(c.minutes)+" min · "+esc(c.intensity)+"</span></div>";
+    h+='<div class="hist"><span><b>'+esc(c.type)+'</b><br><span class="mute small">'+esc(c.d)+(c.detail?" · "+esc(c.detail):"")+'</span></span><span class="mute">'+esc(c.minutes)+" min"+(c.intensity?" · "+esc(c.intensity):"")+"</span></div>";
   });
   h+="<h3>Body weight</h3>";
   if(BODY_WEIGHTS.length){
@@ -1819,7 +1819,7 @@ function historyText(){
 }
 function cardioText(){
   return CARDIO_HISTORY.map(function(c){
-    return "- "+c.d+": "+c.type+", "+c.minutes+" min, "+c.intensity+(c.detail?" ("+c.detail+")":"");
+    return "- "+c.d+": "+c.type+", "+c.minutes+" min"+(c.intensity?", "+c.intensity:"")+(c.detail?" ("+c.detail+")":"");
   }).join("\n");
 }
 function bodyWeightText(){
@@ -2536,7 +2536,7 @@ function coachHtml(){
   '<section class="card weight-card"><h2>My weight</h2><div class="log">'+
   '<label>Weight (lb)<input aria-label="My weight in pounds" id="bw" type="number" inputmode="decimal" min="0" step="any" value="'+esc(state.bodyWeight)+'" placeholder="190" /></label>'+
   '<label>&nbsp;<button class="btn" id="bw-save" style="width:100%">Save</button></label></div>'+
-  (BODY_WEIGHTS.length?'<p class="small mute">Last saved: '+esc(BODY_WEIGHTS[0].lb)+" lb · "+esc(BODY_WEIGHTS[0].d)+"</p>":'<p class="small mute">No weight saved yet.</p>')+"</section>"+pushHtml()+backupHtml()+"</div>";
+  (BODY_WEIGHTS.length?'<p class="small mute">Last saved: '+esc(BODY_WEIGHTS[0].lb)+" lb · "+esc(BODY_WEIGHTS[0].d)+"</p>":'<p class="small mute">No weight saved yet.</p>')+"</section>"+backupHtml()+"</div>";
   return h;
 }
 /* Keep the dumbbell total line in step with the weight box. */
@@ -3151,6 +3151,63 @@ function docToCardio(doc){
     source:String(data.source||"")
   };
 }
+/* Apple Watch cardio. Orion's sync account is the only writer allowed by
+   the Firestore rules to put validated items in cardioInbox/{my uid};
+   this app is the only reader. Dormant until those rules are published:
+   a denied or missing inbox is ignored silently. Gym cardio only (the
+   sync script drops outdoor walks). Dedup by Apple session id, plus a
+   same-day/same-kind/near-same-minutes check against seed and manual
+   logs, so cardio already in the log never doubles. */
+var watchSyncReady=false;
+var WATCH_CARDIO_TYPES=["Stationary Cycling","Cycling","StairMaster","Elliptical","Incline Treadmill Walk","Swimming","Rowing","Running"];
+function cardioFamily(type){
+  var t=String(type||"").toLowerCase();
+  if(/cycl|bike/.test(t))return "cycling";
+  if(/stair/.test(t))return "stairs";
+  if(/elliptical/.test(t))return "elliptical";
+  if(/swim/.test(t))return "swimming";
+  if(/row/.test(t))return "rowing";
+  if(/run/.test(t))return "running";
+  if(/walk|treadmill/.test(t))return "walking";
+  return t;
+}
+function watchCardioDuplicate(rec){
+  return CARDIO_HISTORY.some(function(c){
+    if(c.id===rec.id)return true;
+    if(c.source==="apple-watch")return false;
+    return c.dateISO===rec.dateISO&&cardioFamily(c.type)===cardioFamily(rec.type)
+      &&Math.abs((Number(c.minutes)||0)-rec.minutes)<=2;
+  });
+}
+function watchInboxRecord(doc){
+  var d=doc.data()||{};
+  var rec={id:doc.id,d:String(d.dateLabel||""),dateISO:String(d.dateISO||""),
+    sortAt:Number(d.sortAt)||0,type:String(d.type||""),minutes:Number(d.minutes)||0,
+    intensity:"",detail:String(d.detail||"").slice(0,200),source:"apple-watch"};
+  if(!/^apple-[A-Za-z0-9_-]+$/.test(rec.id)||!/^\d{4}-\d{2}-\d{2}$/.test(rec.dateISO)
+    ||WATCH_CARDIO_TYPES.indexOf(rec.type)<0||rec.minutes<1||rec.minutes>600||!rec.sortAt||!rec.d)return null;
+  return rec;
+}
+function importWatchInbox(){
+  if(!firebaseDb||!firebaseUid)return Promise.resolve(0);
+  return firebaseDb.collection("cardioInbox").doc(firebaseUid).collection("items").get()
+  .then(function(snap){
+    watchSyncReady=true;
+    var added=0,chain=Promise.resolve();
+    snap.docs.forEach(function(doc){
+      chain=chain.then(function(){
+        var rec=watchInboxRecord(doc);
+        if(!rec)return; /* leave anything malformed alone */
+        if(watchCardioDuplicate(rec))return doc.ref.delete();
+        return userRef().collection("cardio").doc(rec.id).set(cardioDocData(rec)).then(function(){
+          CARDIO_HISTORY.unshift(rec);sortNewestFirst(CARDIO_HISTORY);added++;writeLocal();
+          return doc.ref.delete();
+        });
+      }).catch(function(err){console.error("Lift Log Watch cardio item failed",err);});
+    });
+    return chain.then(function(){return added;});
+  }).catch(function(){return 0;}); /* rules not published yet: stay quiet */
+}
 function docToBodyWeight(doc){
   var data=doc.data()||{};
   return {
@@ -3309,7 +3366,7 @@ function initFirebase(){
     state.sync="ready";
     firebaseInitInFlight=false;
     writeLocal();
-    return syncLocalToFirebase(merged).then(function(){
+    return syncLocalToFirebase(merged).then(importWatchInbox).then(function(){
       if(adoptInProgressIntoState())render();else renderAfterSync();
       return data;
     });
