@@ -474,6 +474,15 @@ ol.steps{line-height:1.55}
  .brand{padding-top:calc(max(env(safe-area-inset-top,0px),50px) + 14px)}
 }
 .feedback-card{border-left:4px solid var(--ok)}
+/* Combined My Coach hero: the nice top-box design (gradient, glow border,
+   pills) kept as-is, with the coach note, cardio and short feedback inside. */
+.coach-hero-note{position:relative;z-index:1;margin-top:16px;padding-top:15px;border-top:1px solid rgba(174,192,228,.20)}
+.coach-hero-note>p{margin:0;line-height:1.55;color:#D9E4FF}
+.coach-hero-note .coach-cardio{margin-top:10px;font-size:14px}
+.coach-hero-note .coach-cardio b{color:#fff}
+.coach-feedback{margin-top:14px;padding:14px 15px;border:1px solid rgba(0,196,253,.26);border-radius:18px;background:rgba(5,11,24,.42)}
+.coach-feedback p{margin:0;line-height:1.55;color:#D9E4FF}
+.coach-feedback .tip{margin-bottom:6px}
 .feedback-list{list-style:none;margin:10px 0 0;padding:0}
 .feedback-list li{padding:9px 0;border-top:1px solid var(--line);line-height:1.5}
 .feedback-list li b{color:var(--acc2)}
@@ -2912,6 +2921,59 @@ function justFinishedWorkout(){
   });
   return found;
 }
+/* Short coach feedback for the combined My Coach box, from his real saved
+   numbers only: how the week is going (skipped days named), the last
+   finished workout's true best win when there is one, and one focus.
+   When today is done, the detailed Today's feedback card below carries
+   the wins and numbers, so this stays week-level and does not repeat it. */
+function coachShortFeedback(tw,plan,doneToday,ip){
+  var todayISO=dateISOOf(today);
+  var finished=HISTORY.filter(function(w){return w.status==="finished"&&histSets(w)>0;});
+  var mainEx=null;
+  if(plan)plan.groups.forEach(function(g){g.exercises.forEach(function(ex){if(!mainEx&&ex.main)mainEx=ex;});});
+  if(!finished.length){
+    return "No finished workouts logged yet, Soroush. "+
+      (plan?("Start today with "+(mainEx?mainEx.name:plan.title)+" and I will track your real numbers from there.")
+           :"Rest today, then start your next workout and I will track your real numbers from there.");
+  }
+  var lines=[];
+  if(tw.skipped.length){
+    var names=tw.skipped.slice(0,2).map(function(d){return d.day+" "+d.title;});
+    lines.push("You skipped "+fbJoin(names)+(tw.skipped.length>2?(" and "+(tw.skipped.length-2)+" more"):"")+", Soroush. "+makeupPlan());
+  }else if(tw.done.length){
+    lines.push("Clean week so far, Soroush — nothing skipped. Keep it that way.");
+  }else{
+    lines.push("Nothing logged yet this week, Soroush.");
+  }
+  if(doneToday){
+    lines.push("Today is in the book. Your full feedback is right below — no more heavy work tonight.");
+    return lines.join(" ");
+  }
+  var past=finished.filter(function(w){return (w.dateISO||"")<todayISO;});
+  past.sort(function(a,b){
+    if((a.dateISO||"")!==(b.dateISO||""))return (a.dateISO||"")<(b.dateISO||"")?1:-1;
+    return (b.sortAt||0)-(a.sortAt||0);
+  });
+  var last=past[0];
+  if(last){
+    var f=feedbackData(last),win=null;
+    if(f)f.lines.forEach(function(l){if(!win&&l.label==="Best win")win=l.text;});
+    lines.push(win?("Last workout, "+last.t+" — "+win)
+                  :("Last workout: "+last.t+", "+histSets(last)+" sets."));
+  }
+  if(ip&&ip.dateISO===todayISO){
+    lines.push("Focus: you are in the middle of "+ip.t+" ("+histSets(ip)+" sets logged). Finish the plan, clean reps.");
+  }else if(ip){
+    lines.push("Focus: "+ip.t+" is still open from "+(ip.d||ip.dateISO)+" ("+histSets(ip)+" sets). Resume it and finish it — do not leave it hanging.");
+  }else if(plan&&mainEx){
+    lines.push("Focus today: "+mainEx.name+" first, clean reps. Do not skip it.");
+  }else{
+    var ni=(dow+1)%7,npi=planIndex(ni),nplan=npi>=0?currentWeek()[npi]:null;
+    lines.push(nplan?("Focus: rest well. Tomorrow is "+DAY_SHORT[ni]+" "+nplan.title+".")
+                    :"Focus: rest well today.");
+  }
+  return lines.join(" ");
+}
 function coachHtml(){
   var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null, ct=cardioToday(), doneToday=completedForDateISO(dateISOOf(today));
   var sets=0;HISTORY.forEach(function(w){sets+=histSets(w);});
@@ -2920,13 +2982,29 @@ function coachHtml(){
   '<p class="small mute" id="journal-summary" style="margin:8px 0 0">'+HISTORY.length+" past workouts · "+CARDIO_HISTORY.length+' cardio sessions</p>'+
   '<p class="small sync'+(state.sync==="error"?" err":"")+'" id="sync-status" role="status">'+esc(syncText())+"</p>"+
   '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+historyHtml()+"</div></section>";
-  var tw=trainerWeek(),todayText=doneToday?("Done today · "+histSets(doneToday)+" sets"):(plan?("Today · "+plan.title):"Today · Rest");
-  var coachCard='<section class="card coach"><p class="tip">Coach</p>'+
-  (doneToday?'<p class="say">Done today: '+esc(doneToday.t)+'</p><p class="mute">'+histSets(doneToday)+' sets. Good work, Soroush. '+esc(restRecoveryLines(trainerWeek()).join(" "))+'</p>'
-       :plan?'<p class="say">Today: '+esc(plan.title)+"</p><p class='mute'>"+esc(plan.note)+" Aim for 8–12 good reps. Hit 12 on every weighted set? Add 5 lb next time.</p>"
-       :'<p class="say">Today: rest</p><p class="mute">Recovery helps you grow. Easy walk if you feel like it.</p>')+
-  (doneToday?"":'<p class="small"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p>")+"</section>";
-  var h='<div class="coach-tab"><header class="coach-hero"><h1>My Coach</h1><p class="sub">Your personal trainer, Soroush.</p><div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div></header>'+(doneToday?feedbackHtml(doneToday):"")+coachCard+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+askHtml()+
+  var tw=trainerWeek();
+  var ip=inProgressWorkout(); if(ip&&!histSets(ip))ip=null;
+  var ipToday=!!(ip&&ip.dateISO===dateISOOf(today)&&!doneToday);
+  var todayText=doneToday?("Done today · "+doneToday.t+" · "+histSets(doneToday)+" sets")
+    :ipToday?("In progress · "+ip.t+" · "+histSets(ip)+" sets")
+    :(plan?("Today · "+plan.title):"Today · Rest");
+  var cardioDone=CARDIO_HISTORY.filter(function(c){return c.dateISO===dateISOOf(today);});
+  var cardioLine;
+  if(cardioDone.length){
+    var cmins=0,ctypes=[];
+    cardioDone.forEach(function(c){cmins+=Number(c.minutes)||0;if(ctypes.indexOf(c.type)<0)ctypes.push(c.type);});
+    cardioLine='<p class="coach-cardio"><b>Cardio done:</b> '+esc(fbJoin(ctypes))+" · "+fbLb(cmins)+" min</p>";
+  }else{
+    cardioLine='<p class="coach-cardio"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p>";
+  }
+  var coachNote=doneToday?"Good work, Soroush. You did the hard part."
+    :plan?(plan.note+" Aim for 8–12 good reps. Hit 12 on every weighted set? Add 5 lb next time.")
+    :"Recovery helps you grow. Easy walk if you feel like it.";
+  var hero='<header class="coach-hero"><h1>My Coach</h1><p class="sub">Your personal trainer, Soroush.</p>'+
+  '<div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div>'+
+  '<div class="coach-hero-note"><p>'+esc(coachNote)+'</p>'+cardioLine+
+  '<div class="coach-feedback"><p class="tip">Coach feedback</p><p>'+esc(coachShortFeedback(tw,plan,doneToday,doneToday?null:ip))+'</p></div></div></header>';
+  var h='<div class="coach-tab">'+hero+(doneToday?feedbackHtml(doneToday):"")+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+askHtml()+
   '<section class="card weight-card"><h2>My weight</h2><div class="log">'+
   '<label>Weight (lb)<input aria-label="My weight in pounds" id="bw" type="number" inputmode="decimal" min="0" step="any" value="'+esc(state.bodyWeight)+'" placeholder="190" /></label>'+
   '<label>&nbsp;<button class="btn" id="bw-save" style="width:100%">Save</button></label></div>'+
