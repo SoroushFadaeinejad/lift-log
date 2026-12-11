@@ -660,6 +660,7 @@ var LOCAL_KEY="liftlog-local-v1";
 var localAvailable=true;
 try{localStorage.setItem("liftlog-test","1");localStorage.removeItem("liftlog-test");}catch(e){localAvailable=false;}
 var deletedWorkoutIds=[];
+var deletedWorkouts=[];
 var removedAddedEx=[];
 var phaseDirtyLocal=false;
 function readLocal(){
@@ -704,6 +705,67 @@ function firebaseRecordHasRemovedAddedEx(rec){
   }
   return false;
 }
+/* Workout revisions (Dec 11 delete bug). The old merge was a union that
+   kept the LONGER sets per exercise, so deleting a set could never win:
+   the stale 4-set copy in HISTORY / on this phone / in Firebase brought
+   the deleted sets back on every reopen. Now every workout change (log,
+   delete a set, edit, finish, add/remove an exercise) stamps the record
+   with a revision time, and the NEWER copy wins whole. No per-set
+   tombstones, so a re-logged identical set (same weight and reps) is
+   just part of the newer copy and can never be eaten. Copies with no
+   revision at all (seed / pre-fix records) keep the old union merge, so
+   nothing logged before this fix is lost on the first sync. */
+function revOf(rec){return Number(rec&&rec.revAt)||0;}
+function deletedWorkoutMatches(t,rec){
+  if(!t||!rec)return false;
+  if(t.id&&rec.id)return t.id===rec.id;
+  return !!(t.dateISO&&t.dateISO===rec.dateISO&&t.t&&t.t===rec.t);
+}
+function isDeletedWorkout(rec){
+  if(!rec)return false;
+  if(rec.id&&deletedWorkoutIds.indexOf(rec.id)>=0&&!deletedWorkouts.some(function(t){return t.id===rec.id;}))return true;
+  return deletedWorkouts.some(function(t){return deletedWorkoutMatches(t,rec)&&(Number(t.revAt)||0)>=revOf(rec);});
+}
+function addDeletedWorkout(rec,revAt){
+  if(!rec)return;
+  var t={id:rec.id||null,dateISO:rec.dateISO||"",t:rec.t||rec.title||"",
+    revAt:Number(revAt)||revOf(rec)||Date.now()};
+  deletedWorkouts=deletedWorkouts.filter(function(x){return !deletedWorkoutMatches(x,t);});
+  deletedWorkouts.push(t);
+  if(t.id&&deletedWorkoutIds.indexOf(t.id)<0)deletedWorkoutIds.push(t.id);
+}
+function clearDeletedWorkoutFor(record){
+  /* A newer, non-empty save of the same workout (re-logging a set after
+     deleting them all) beats its deletion tombstone. */
+  deletedWorkouts=deletedWorkouts.filter(function(t){
+    return !(deletedWorkoutMatches(t,record)&&(Number(t.revAt)||0)<revOf(record));
+  });
+  if(record.id&&!deletedWorkouts.some(function(t){return t.id===record.id;}))
+    deletedWorkoutIds=deletedWorkoutIds.filter(function(x){return x!==record.id;});
+}
+function stampWorkoutRev(record){
+  /* Strictly newer than every copy this phone knows (its own, HISTORY,
+     and any deletion tombstone), even for two taps in the same
+     millisecond or a clock that moved. */
+  var prev=revOf(record);
+  HISTORY.forEach(function(w){
+    if((record.id&&w.id===record.id)||(w.dateISO===record.dateISO&&w.t===record.t))prev=Math.max(prev,revOf(w));
+  });
+  deletedWorkouts.forEach(function(t){if(deletedWorkoutMatches(t,record))prev=Math.max(prev,Number(t.revAt)||0);});
+  record.revAt=Math.max(Date.now(),prev+1);
+  return record;
+}
+function authoritativeWorkout(winner,loser){
+  var mid=winner.dateISO||loser.dateISO,mt=winner.t||loser.t;
+  var out={id:winner.id||loser.id||null,d:winner.d||loser.d,dateISO:mid,
+    sortAt:winner.sortAt||loser.sortAt,t:mt,revAt:revOf(winner),
+    ex:(winner.ex||[]).filter(function(e){return e&&e[0]&&!isRemovedAddedEx(mid,mt,e[0]);})
+      .map(function(e){return[e[0],(e[1]||[]).map(function(x){return[x[0],x[1]];})];}),
+    source:winner.source||loser.source||"app",status:winner.status||loser.status||"in-progress"};
+  var ae=(winner.addedEx||[]).filter(function(a){return a&&a.name&&!isRemovedAddedEx(mid,mt,a.name);});
+  if(ae.length)out.addedEx=ae.map(function(a){return{name:a.name,sets:a.sets,reps:a.reps,muscle:a.muscle};});
+  return out;
+}
 /* Added exercises recorded on a workout: union by name, keeping the
    fuller (more sets) entry when both copies list the same one. */
 function mergeAddedEx(a,b){
@@ -718,9 +780,14 @@ function mergeAddedEx(a,b){
   return order.map(function(k){return map[k];});
 }
 function mergeWorkoutRecords(a,b){
-  /* Same workout (same id, or same day + title). Combine per exercise,
-     keeping the longer sets for each exercise, a real id if either has
-     one, and "finished" when the fuller version is finished. */
+  /* Same workout (same id, or same day + title). A stamped copy wins
+     whole (above); two unstamped legacy copies combine per exercise,
+     keeping the longer sets, a real id if either has one, and
+     "finished" when the fuller version is finished. */
+  /* Newer copy wins whole (b is the current/local copy at every call
+     site, so it also wins an exact revision tie). Only two copies with
+     no revision at all fall through to the old union below. */
+  if(revOf(a)||revOf(b))return revOf(a)>revOf(b)?authoritativeWorkout(a,b):authoritativeWorkout(b,a);
   var id=a.id||b.id||null, exMap={}, order=[];
   var mid=a.dateISO||b.dateISO,mt=a.t||b.t;
   /* A removed added exercise stays removed. The older copy (a) can
@@ -751,8 +818,8 @@ function mergeWorkoutRecords(a,b){
 }
 function localWorkoutList(data){
   /* Local workouts plus the in-progress workout, deduped. */
-  var list=(data&&Array.isArray(data.workouts)?data.workouts:[]).slice();
-  var ip=data&&data.inProgress?data.inProgress:null;
+  var list=(data&&Array.isArray(data.workouts)?data.workouts:[]).filter(function(w){return w&&!isDeletedWorkout(w);});
+  var ip=data&&data.inProgress&&!isDeletedWorkout(data.inProgress)?data.inProgress:null;
   if(ip){
     var idx=-1;
     list.forEach(function(w,i){if(idx<0&&sameWorkout(w,ip))idx=i;});
@@ -787,7 +854,8 @@ function removeWorkoutLocal(record){
     if(match&&w.id)removedId=w.id;
     return !match;
   });
-  if(removedId&&deletedWorkoutIds.indexOf(removedId)<0)deletedWorkoutIds.push(removedId);
+  if(!removedId&&record.id)removedId=record.id;
+  addDeletedWorkout({id:removedId||record.id||null,dateISO:record.dateISO,t:record.t},revOf(record)||Date.now());
   return removedId;
 }
 function writeLocal(){
@@ -795,7 +863,7 @@ function writeLocal(){
   try{
     var data={workouts:HISTORY,cardio:CARDIO_HISTORY,bodyWeights:BODY_WEIGHTS,phase:phaseState,
       inProgress:state.workout?workoutRecordFromState(state.workout.status||"in-progress"):null,
-      deletedWorkoutIds:deletedWorkoutIds,removedAddedEx:removedAddedEx,phaseDirtyLocal:phaseDirtyLocal};
+      deletedWorkoutIds:deletedWorkoutIds,deletedWorkouts:deletedWorkouts,removedAddedEx:removedAddedEx,phaseDirtyLocal:phaseDirtyLocal};
     localStorage.setItem(LOCAL_KEY,JSON.stringify(data));
     return true;
   }catch(e){return false;}
@@ -813,6 +881,13 @@ function mergeWorkoutLists(localList,fbList){
      where mergeWorkoutRecords applies the same rule. */
   fbList.forEach(function(fw){
     if(!fw)return;
+    /* Deleted on this phone (last set gone, or Delete workout) and not
+       re-logged since: the stale cloud copy stays gone, and its doc is
+       queued for deletion again in case an earlier delete never landed. */
+    if(isDeletedWorkout(fw)){
+      if(fw.id&&deletedWorkoutIds.indexOf(fw.id)<0)deletedWorkoutIds.push(fw.id);
+      return;
+    }
     var hasLocal=false;
     localList.forEach(function(lw){if(sameWorkout(fw,lw))hasLocal=true;});
     if(!hasLocal){
@@ -840,6 +915,7 @@ function mergeWorkoutLists(localList,fbList){
     merged.push(fw);
   });
   localList.forEach(function(lw){
+    if(!lw||isDeletedWorkout(lw))return;
     var idx=-1;
     merged.forEach(function(fw,i){if(idx<0&&sameWorkout(fw,lw))idx=i;});
     if(idx<0){merged.unshift(lw);toPush.push(lw);}
@@ -847,7 +923,13 @@ function mergeWorkoutLists(localList,fbList){
       var before=histSets(merged[idx]),wasFinished=merged[idx].status==="finished";
       var fbRec=merged[idx];
       merged[idx]=mergeWorkoutRecords(merged[idx],lw);
-      if(histSets(merged[idx])>before||(merged[idx].status==="finished"&&!wasFinished))toPush.push(merged[idx]);
+      if(histSets(merged[idx])===0&&revOf(merged[idx])>revOf(fbRec)){
+        /* Newer copy has no sets left: deleted, not a workout to keep. */
+        addDeletedWorkout(merged[idx],revOf(merged[idx]));
+        merged.splice(idx,1);
+      }
+      else if(revOf(merged[idx])>revOf(fbRec))toPush.push(merged[idx]);
+      else if(histSets(merged[idx])>before||(merged[idx].status==="finished"&&!wasFinished))toPush.push(merged[idx]);
       else if(histSets(merged[idx])>0&&firebaseRecordHasRemovedAddedEx(fbRec))toPush.push(merged[idx]);
       else if(histSets(merged[idx])===0&&firebaseRecordHasRemovedAddedEx(fbRec)){
         /* The merged record is empty and the cloud copy only held the
@@ -921,6 +1003,8 @@ function syncLocalToFirebase(merged){
   var d=readLocal();
   if(d){
     if(Array.isArray(d.removedAddedEx))removedAddedEx=d.removedAddedEx;
+    if(Array.isArray(d.deletedWorkouts))deletedWorkouts=d.deletedWorkouts;
+    if(Array.isArray(d.deletedWorkoutIds))deletedWorkoutIds=d.deletedWorkoutIds;
     if(Array.isArray(d.workouts)&&d.workouts.length)HISTORY=localWorkoutList(d);
     if(Array.isArray(d.cardio)&&d.cardio.length)CARDIO_HISTORY=d.cardio;
     if(Array.isArray(d.bodyWeights)&&d.bodyWeights.length)BODY_WEIGHTS=d.bodyWeights;
@@ -1783,6 +1867,15 @@ function saveViewing(){
     source:v.source||"app",status:v.status||"finished"};
   if(v.addedEx&&v.addedEx.length)record.addedEx=v.addedEx.map(function(a){return{name:a.name,sets:a.sets,reps:a.reps,muscle:a.muscle};});
   if(!record.id)record.id="seed-workout-"+record.dateISO+"-"+slugify(record.t);
+  record.revAt=revOf(v);
+  stampWorkoutRev(record);v.revAt=record.revAt;
+  clearDeletedWorkoutFor(record);
+  /* On this phone right away, before the queued Firebase write, so
+     closing the app at once cannot bring a deleted set back. */
+  var foundNow=false;
+  HISTORY=HISTORY.map(function(w){if(w.id===record.id){foundNow=true;return record;}return w;});
+  if(!foundNow)HISTORY.unshift(record);
+  sortNewestFirst(HISTORY);writeLocal();
   function run(){
     var found=false;
     HISTORY=HISTORY.map(function(w){if(w.id===record.id){found=true;return record;}return w;});
@@ -3126,8 +3219,9 @@ function bind(){
     state.viewing=null;state.tab="plan";render();window.scrollTo(0,0);
     toast("Workout deleted");
     if(!id){
+      addDeletedWorkout(v,Math.max(Date.now(),revOf(v)+1));
       HISTORY=HISTORY.filter(function(w){return !(w.dateISO===v.dateISO&&w.t===v.t);});
-      render();return;
+      writeLocal();render();return;
     }
     deleteWorkoutRecord(id).then(function(){render();}).catch(function(err){
       console.error("Lift Log workout delete failed",err);
@@ -3191,8 +3285,9 @@ function bind(){
         state.viewing=null;state.tab="plan";render();window.scrollTo(0,0);
         toast("Workout removed");
         if(!id){
+          addDeletedWorkout(v,Math.max(Date.now(),revOf(v)+1));
           HISTORY=HISTORY.filter(function(w){return !(w.dateISO===v.dateISO&&w.t===v.t);});
-          render();return;
+          writeLocal();render();return;
         }
         viewSaveChain.then(function(){return deleteWorkoutRecord(id);}).then(function(){render();}).catch(function(err){
           console.error("Lift Log workout delete failed",err);
@@ -3572,6 +3667,7 @@ function workoutDocData(record){
     sortAt:Number(record.sortAt)||parseDateLabel(record.d).getTime(),
     source:record.source||"app",
     status:record.status||"finished",
+    revAt:revOf(record),
     createdAt:firebase.firestore.FieldValue.serverTimestamp(),
     updatedAt:firebase.firestore.FieldValue.serverTimestamp()
   };
@@ -3618,7 +3714,8 @@ function docToWorkout(doc){
       return [String(ex.name||"Exercise"),sets.map(function(set){return[Number(set.weight)||0,Number(set.reps)||0];})];
     }),
     source:String(data.source||""),
-    status:String(data.status||"finished")
+    status:String(data.status||"finished"),
+    revAt:Number(data.revAt)||0
   };
   if(addedEx.length)rec.addedEx=addedEx;
   return rec;
@@ -3894,6 +3991,10 @@ function saveWorkoutRecord(record){
   });
 }
 function deleteWorkoutRecord(id){
+  var gone=null;
+  HISTORY.forEach(function(w){if(w.id===id)gone=w;});
+  if(gone)addDeletedWorkout(gone,Math.max(Date.now(),revOf(gone)+1));
+  else if(!deletedWorkouts.some(function(t){return t.id===id;}))addDeletedWorkout({id:id},Date.now());
   HISTORY=HISTORY.filter(function(w){return w.id!==id;});
   if(deletedWorkoutIds.indexOf(id)<0)deletedWorkoutIds.push(id);
   writeLocal();
@@ -3921,12 +4022,19 @@ function workoutRecordFromState(status){
   });
   var rec={id:w.id||null,d:dateLabelOf(new Date(w.sortAt||now.getTime()),true),
     dateISO:w.dateISO||dateISOOf(now),sortAt:w.sortAt||now.getTime(),
-    t:w.title,ex:exercises,source:"app",status:status};
+    t:w.title,ex:exercises,source:"app",status:status,revAt:Number(w.revAt)||0};
   if(added.length)rec.addedEx=added;
   return rec;
 }
 function queueWorkoutSave(status){
   var record=workoutRecordFromState(status);
+  stampWorkoutRev(record);
+  if(state.workout)state.workout.revAt=record.revAt;
+  /* Apply on this phone synchronously: a deleted set is gone from
+     HISTORY and localStorage before any queued/Firebase write, so an
+     immediate close or a failed sync cannot resurrect it. */
+  if(record.ex.length){clearDeletedWorkoutFor(record);upsertWorkoutLocal(record);writeLocal();}
+  else{removeWorkoutLocal(record);writeLocal();}
   function run(){
     if(!record.ex.length){
       /* Nothing logged: drop the local copy (and the cloud copy, if it
@@ -3952,13 +4060,16 @@ function queueWorkoutSave(status){
         });
         if(prior){
           record.id=prior.id;record.sortAt=prior.sortAt||record.sortAt;
-          prior.ex.forEach(function(pe){
+          /* Stamped record is authoritative: adopt the doc id only.
+             Unioning the prior sets in here is exactly how deleted
+             sets used to come back. */
+          if(!revOf(record))prior.ex.forEach(function(pe){
             var mine=null;
             record.ex.forEach(function(e){if(e[0]===pe[0])mine=e;});
             if(!mine)record.ex.push(pe);
             else if(pe[1].length>mine[1].length)mine[1]=pe[1];
           });
-          if(prior.addedEx&&prior.addedEx.length){
+          if(!revOf(record)&&prior.addedEx&&prior.addedEx.length){
             record.addedEx=record.addedEx||[];
             prior.addedEx.forEach(function(a){
               var exists=false;
