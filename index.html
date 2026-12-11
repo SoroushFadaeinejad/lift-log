@@ -208,6 +208,64 @@ textarea:focus{border-color:var(--acc)}
 .progress-best .pb-weight{font:700 21px "Barlow Condensed",sans-serif;color:var(--acc);white-space:nowrap}
 .bw-chart{display:block;width:100%;height:64px;margin-top:8px}
 nav .nav-emoji{font-size:21px;line-height:1;margin-right:5px}
+
+/* My Coach polish — scoped so Plan, Cardio and workouts stay familiar. */
+.coach-tab{--coach-line:rgba(112,151,235,.24);--coach-soft:rgba(0,150,253,.10)}
+.coach-hero{position:relative;overflow:hidden;margin:2px 0 16px;padding:22px 20px 18px;border:1px solid rgba(0,196,253,.38);border-radius:26px;background:radial-gradient(120% 150% at 100% 0,rgba(0,232,254,.22),transparent 52%),linear-gradient(145deg,#102354,#08142F 68%);box-shadow:0 18px 42px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.08)}
+.coach-hero::after{content:"";position:absolute;width:150px;height:150px;right:-72px;bottom:-92px;border:24px solid rgba(0,150,253,.10);border-radius:50%}
+.coach-hero h1{font-size:42px}.coach-hero .sub{margin:4px 0 16px;font-size:16px}
+.coach-pills{display:flex;flex-wrap:wrap;gap:8px;position:relative;z-index:1}
+.coach-pill{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:6px 12px;border:1px solid rgba(174,192,228,.24);border-radius:99px;background:rgba(5,11,24,.42);color:#D9E4FF;font-size:14px;font-weight:700;line-height:1.2}
+.coach-pill i{width:8px;height:8px;border-radius:50%;background:var(--acc2);box-shadow:0 0 10px var(--acc2);flex:none}
+.coach-pill.done i{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.coach-tab .card{padding:20px;margin-bottom:16px;border-color:var(--coach-line);border-radius:24px;background:linear-gradient(155deg,#0D1A3E 0,#0A1430 58%,#081126);box-shadow:0 12px 30px rgba(0,0,0,.20),inset 0 1px 0 rgba(255,255,255,.045)}
+.coach-tab h2{font-size:28px;letter-spacing:.01em}
+.coach-tab .card>h2{display:flex;align-items:center;gap:11px}
+.coach-tab .card>h2::before{content:"";width:4px;height:24px;border-radius:99px;background:var(--grad);box-shadow:0 0 12px rgba(0,196,253,.55);flex:none}
+.coach-tab .card>h2 .vehead,.coach-tab .card>h2 .journal-toggle{flex:1;min-height:48px}
+.coach-tab .tip{letter-spacing:.13em;text-transform:uppercase;font-size:13px;color:var(--acc2)}
+.coach-tab .btn{border-radius:15px;min-height:52px;box-shadow:0 8px 20px rgba(0,150,253,.20)}
+.coach-tab .btn.ghost{border:1px solid rgba(112,151,235,.42);background:rgba(16,29,66,.72);box-shadow:none}
+.coach-tab input,.coach-tab textarea,.coach-tab select{border:1px solid rgba(112,151,235,.38);border-radius:15px;background:rgba(4,9,22,.78)}
+.coach-tab input:focus,.coach-tab textarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(0,150,253,.16)}
+.mb-sub{margin:5px 0 2px!important}
+.mb-row{padding:15px 0 2px;border-top:1px solid rgba(112,151,235,.13)}
+.mb-row:first-of-type{border-top:0}
+.mb-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.mb-name{font-size:17px}.mb-count{font:700 27px "Barlow Condensed",sans-serif;line-height:1;color:var(--ink)}
+.mb-count small{font:600 13px Barlow,sans-serif;color:var(--mute)}
+.mb-track{position:relative;height:11px;margin-top:8px;border-radius:99px;overflow:hidden;background:linear-gradient(90deg,rgba(38,58,112,.72) 0 50%,rgba(47,224,168,.20) 50% 100%)}
+.mb-track i{display:block;height:100%;border-radius:99px;box-shadow:0 0 12px rgba(0,196,253,.28)}
+.mb-meta{display:flex;justify-content:space-between;gap:10px;margin-top:6px;color:var(--mute);font-size:13px;font-weight:600}
+.mb-meta .mb-status{color:#C9D7F8}.mb-meta .ok{color:var(--ok)}.mb-meta .high{color:#FFC35C}
+.earned-item{margin-top:12px;padding:15px;border:1px solid rgba(47,224,168,.20);border-radius:17px;background:linear-gradient(145deg,rgba(47,224,168,.09),rgba(5,11,24,.28))}
+.earned-item p{margin:0}.earned-item .mute{margin-top:4px;font-size:15px;line-height:1.45}
+.earned-next{color:var(--ok)}
+.coach-tab .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:17px 0 12px}
+.coach-tab .stats>div{padding:15px 16px;border:1px solid rgba(112,151,235,.17);border-radius:18px;background:rgba(5,11,24,.36)}
+.coach-tab .stats b{font-size:34px;line-height:1;color:#fff}
+.coach-tab .stats span{display:block;margin-top:5px;font-weight:700}
+.progress-panel{margin-top:16px;padding:16px 14px 13px;border:1px solid rgba(112,151,235,.15);border-radius:19px;background:rgba(5,11,24,.32)}
+.coach-tab .progress-bars{gap:6px;margin-top:13px}
+.coach-tab .pweek .ptrack{height:86px;border-radius:9px;background:linear-gradient(180deg,rgba(38,58,112,.28),rgba(38,58,112,.52))}
+.coach-tab .pweek .pfill{border-radius:9px 9px 3px 3px;box-shadow:0 0 14px rgba(0,196,253,.25)}
+.coach-tab .progress-best{padding:13px 2px;border-color:rgba(112,151,235,.15)}
+.coach-tab .bw-chart{padding:6px 0;border-radius:14px;background:rgba(5,11,24,.32)}
+.coach-tab .journal-action{background:var(--coach-soft)}
+.coach-tab .phasecard{border-left:1px solid var(--coach-line);background:radial-gradient(100% 180% at 0 0,rgba(0,150,253,.18),transparent 55%),linear-gradient(155deg,#0D1A3E,#081126)}
+.coach-tab .card.coach{background:radial-gradient(110% 170% at 100% 0,rgba(0,232,254,.16),transparent 52%),linear-gradient(155deg,#101F4B,#08142F)}
+.coach-tab .say{font-size:30px;margin-top:7px}
+.coach-tab .trainer-answer{border-color:rgba(0,196,253,.28);border-radius:17px;background:rgba(5,11,24,.48);padding:16px}
+.push-status{display:flex;gap:11px;align-items:flex-start;margin:16px 0 10px;padding:15px;border:1px solid rgba(112,151,235,.20);border-radius:17px;background:rgba(5,11,24,.38);color:#D9E4FF;font-weight:700;line-height:1.4}
+.push-status::before{content:"";width:10px;height:10px;margin-top:6px;border-radius:50%;background:var(--mute);flex:none}
+.push-status.on{border-color:rgba(47,224,168,.32);background:rgba(47,224,168,.08)}
+.push-status.on::before{background:var(--ok);box-shadow:0 0 12px rgba(47,224,168,.8)}
+.push-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.push-actions .btn{width:100%;margin:0;padding:6px 10px;font-size:16px;line-height:1.2}
+.push-actions .push-test{grid-column:1/-1}
+.push-remove{display:block;width:100%;margin-top:6px;color:var(--mute);font-size:15px;font-weight:700}
+.coach-tab .hist,.coach-tab .histd,.coach-tab .phase-list li{border-color:rgba(112,151,235,.15)}
+@media(max-width:360px){.coach-tab .card{padding:18px 16px}.coach-hero{padding:20px 17px 17px}.coach-tab .pweek span{font-size:10px}.push-actions{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -727,17 +785,18 @@ function osRefresh(){
   if(el)el.textContent=osStatus;
 }
 function pushHtml(){
-  var hasKey=!!osKey();
-  return '<section class="card"><h2>Rest notifications</h2>'+
-  '<p class="mute" id="push-status" style="margin-top:0">'+esc(osStatus)+'</p>'+
-  '<p class="small mute">Normal iPhone notification sound. Silent mode can keep it quiet.</p>'+
-  '<button class="btn wide" id="push-enable">Enable notifications</button>'+
-  (hasKey?'<button class="btn wide ghost" id="push-test">Test in 10 seconds</button>'+
-          '<button class="btn wide ghost" id="push-toggle">'+(osEnabled()?"Turn off":"Turn on")+'</button>'+
-          '<button class="btn wide ghost" id="push-remove-key" style="margin-bottom:0">Remove setup key</button>'
-    :'<p class="small mute">Use only the Lift Log OneSignal key. It stays on this phone, not in the app code. Anyone with this unlocked phone could get it, so you can remove it anytime.</p>'+
+  var hasKey=!!osKey(),on=hasKey&&osEnabled();
+  return '<section class="card push-card"><h2>Rest notifications</h2>'+
+  '<p class="push-status'+(on?" on":"")+'" id="push-status">'+esc(osStatus)+'</p>'+
+  '<p class="small mute" style="margin:0">Normal iPhone sound. Silent mode can keep it quiet.</p>'+
+  (hasKey?'<div class="push-actions"><button class="btn ghost push-test" id="push-test">Test in 10 seconds</button>'+
+          '<button class="btn ghost" id="push-enable">'+(on?"Check permission":"Enable notifications")+'</button>'+
+          '<button class="btn ghost" id="push-toggle">'+(osEnabled()?"Turn off":"Turn on")+'</button></div>'+
+          '<button class="push-remove" id="push-remove-key">Remove setup key</button>'
+    :'<button class="btn wide" id="push-enable" style="margin-top:14px">Enable notifications</button>'+
+     '<p class="small mute">Use only the Lift Log OneSignal key. It stays on this phone, not in the app code.</p>'+
      '<label class="small mute">Setup key<input aria-label="OneSignal setup key" id="push-key" type="password" autocomplete="off" placeholder="Paste once" /></label>'+
-     '<button class="btn wide ghost" id="push-save-key" style="margin-bottom:0">Save setup key</button>')+
+     '<button class="btn wide ghost" id="push-save-key" style="margin:10px 0 0">Save setup key</button>')+
   '</section>';
 }
 function wirePush(){
@@ -1929,7 +1988,7 @@ function copyText(text,done){
   }else fallback();
 }
 function askHtml(){
-  return '<section class="card"><h2>Ask the trainer</h2>'+
+  return '<section class="card ask-card"><h2>Ask the trainer</h2>'+
   '<label>Your question<textarea id="ai-q" placeholder="Example: Should I add weight to my hip thrust next time?">'+esc(state.aiQ)+"</textarea></label>"+
   '<button class="btn wide" id="ai-answer" style="margin-top:12px">Answer me here</button>'+
   (state.trainerAnswer?'<div class="trainer-answer" id="trainer-answer-box"><p class="tip">Your trainer says</p><p class="answer-text">'+esc(state.trainerAnswer)+"</p></div>":"")+
@@ -1939,7 +1998,7 @@ function askHtml(){
 }
 function backupHtml(){
   return '<section class="card"><h2>Backup your workouts</h2>'+
-  '<p class="mute" style="margin-top:0">Save a copy outside the app. One tap saves a dated file with all your workouts, sets, cardio, and body weight.</p>'+
+  '<p class="mute" style="margin:6px 0 16px">All workouts, cardio, and body weight in one file.</p>'+
   '<button class="btn wide" id="backup-btn">Save backup file</button>'+
   '<button class="btn wide ghost" id="csv-btn" style="margin-bottom:0">Save CSV file</button></section>';
 }
@@ -2137,22 +2196,21 @@ function earnedCards(){
 function muscleBalanceHtml(){
   var earned=earnedCards(),rows=muscleBalanceData(),h="",earnedHtml="";
   if(earned.length){
-    earnedHtml+='<section class="card"><h2><button type="button" class="vehead" id="earned-toggle" aria-expanded="'+(state.earnedOpen?"true":"false")+'" aria-controls="earned-body"><b>You earned it</b><span>'+earned.length+' exercise'+(earned.length===1?"":"s")+'</span><span class="arr" id="earned-arrow" aria-hidden="true">'+(state.earnedOpen?"▲":"▼")+'</span></button></h2><div id="earned-body"'+(state.earnedOpen?"":" hidden")+'>';
+    earnedHtml+='<section class="card earned-card"><h2><button type="button" class="vehead" id="earned-toggle" aria-expanded="'+(state.earnedOpen?"true":"false")+'" aria-controls="earned-body"><b>You earned it</b><span>'+earned.length+' exercise'+(earned.length===1?"":"s")+'</span><span class="arr" id="earned-arrow" aria-hidden="true">'+(state.earnedOpen?"▲":"▼")+'</span></button></h2><div id="earned-body"'+(state.earnedOpen?"":" hidden")+'>';
     earned.forEach(function(c){
-      earnedHtml+='<p style="margin:12px 0 0"><b>'+esc(c.name)+' · '+c.sets+' × '+c.reps+' · '+c.next+' lb'+c.ea+'</b></p>'+
-      '<p class="mute" style="margin:2px 0 0">You hit every rep at '+c.top+' lb'+c.ea+'. Earned it: go to '+c.next+' lb'+c.ea+' and aim for '+c.lo+' to '+c.reps+' reps.</p>';
+      earnedHtml+='<div class="earned-item"><p><b>'+esc(c.name)+' · '+c.sets+' × '+c.reps+' · <span class="earned-next">'+c.next+' lb'+c.ea+'</span></b></p>'+
+      '<p class="mute">Every rep done at '+c.top+' lb'+c.ea+'. Next: '+c.lo+' to '+c.reps+' reps.</p></div>';
     });
     earnedHtml+='</div></section>';
   }
-  h+='<section class="card"><h2>Muscle balance</h2><p class="sub" style="margin:2px 0 4px">Hard sets in the last 7 days. Target: about 10 to 20.</p>';
+  h+='<section class="card muscle-card"><h2>Muscle balance</h2><p class="sub mb-sub">Last 7 days · target 10–20 hard sets</p>';
   rows.forEach(function(r){
     var pct=Math.min(r.count,20)/20*100;
     var col=r.status==="On track"?"var(--ok)":(r.status==="High"?"#F5A623":"var(--mute)");
     var label=r.status==="On track"?"On track":(r.status==="High"?"High, watch recovery":"Low");
-    h+='<div style="margin-top:14px"><div style="display:flex;align-items:center;gap:12px"><b style="width:92px;flex:none">'+r.muscle+'</b>'+
-    '<div class="pbar" style="flex:1;margin-top:0"><i style="width:'+pct+'%;background:'+col+'"></i></div>'+
-    '<b style="font:700 23px \'Barlow Condensed\',sans-serif;min-width:28px;text-align:right">'+r.count+'</b></div>'+
-    '<p class="small mute" style="margin:4px 0 0">'+label+' · '+trainedAgoText(r.days)+'</p></div>';
+    h+='<div class="mb-row"><div class="mb-top"><b class="mb-name">'+r.muscle+'</b><b class="mb-count">'+r.count+' <small>sets</small></b></div>'+
+    '<div class="mb-track" role="img" aria-label="'+r.muscle+': '+r.count+' sets, '+label+'"><i style="width:'+pct+'%;background:'+col+'"></i></div>'+
+    '<div class="mb-meta"><span class="mb-status '+(r.status==="On track"?"ok":(r.status==="High"?"high":""))+'">'+label+'</span><span>'+trainedAgoText(r.days)+'</span></div></div>';
   });
   h+='</section>';
   return h+earnedHtml;
@@ -2218,20 +2276,20 @@ function progressData(){
 }
 function progressHtml(){
   var p=progressData();
-  if(!p.workouts)return '<section class="card"><h2>Your progress</h2><p class="mute">Finish your first workout and your progress will show here.</p></section>';
+  if(!p.workouts)return '<section class="card progress-card"><h2>Your progress</h2><p class="mute">Finish your first workout and your progress will show here.</p></section>';
   var maxSets=1;p.weeks.forEach(function(w){if(w.sets>maxSets)maxSets=w.sets;});
-  var h='<section class="card"><h2>Your progress</h2><div class="stats">'+
+  var h='<section class="card progress-card"><h2>Your progress</h2><div class="stats">'+
   '<div><b>'+p.workouts+'</b><span class="mute small">Workouts</span></div>'+
   '<div><b>'+p.sets+'</b><span class="mute small">Sets</span></div>'+
   '<div><b>'+p.reps.toLocaleString()+'</b><span class="mute small">Reps</span></div>'+
   '<div><b>'+p.cardio+'</b><span class="mute small">Cardio min</span></div></div>'+
   '<p class="small mute">Last 4 weeks: '+p.recentWorkouts+' workout'+(p.recentWorkouts===1?"":"s")+' on '+p.recentDays+' training day'+(p.recentDays===1?"":"s")+'.</p>'+
-  '<p class="tip" style="margin-top:16px">Sets each week</p><div class="progress-bars" aria-label="Sets in each of the last 8 weeks">';
+  '<div class="progress-panel"><p class="tip">Sets each week</p><div class="progress-bars" aria-label="Sets in each of the last 8 weeks">';
   p.weeks.forEach(function(w){
     var pct=w.sets?Math.max(5,Math.round(w.sets/maxSets*100)):0;
     h+='<div class="pweek" title="Week of '+esc(w.label)+': '+w.sets+' sets, '+w.workouts+' workouts"><div class="ptrack"><i class="pfill" style="height:'+pct+'%"></i></div><b>'+w.sets+'</b><span>'+esc(w.label)+'</span></div>';
   });
-  h+='</div><p class="tip" style="margin-top:18px">Recent bests</p>';
+  h+='</div></div><p class="tip" style="margin-top:18px">Recent bests</p>';
   if(p.bests.length){
     p.bests.forEach(function(b){
       var d=isoToDate(b.dateISO),label=d?MONTH_SHORT[d.getMonth()]+" "+d.getDate():b.date;
@@ -2260,20 +2318,21 @@ function coachHtml(){
   var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null, ct=cardioToday(), doneToday=completedForDateISO(dateISOOf(today));
   var sets=0;HISTORY.forEach(function(w){sets+=histSets(w);});
   var cmin=0;CARDIO_HISTORY.forEach(function(c){cmin+=Number(c.minutes)||0;});
-  var j='<section class="card"><h2><button type="button" class="journal-toggle" id="journal-toggle" aria-expanded="'+(state.journalOpen?"true":"false")+'" aria-controls="journal-body"><span>Journal</span><span class="journal-action"><span id="journal-action-label">'+(state.journalOpen?"Hide":"Show")+'</span> <span class="journal-chev" aria-hidden="true">▾</span></span></button></h2>'+
+  var j='<section class="card journal-card"><h2><button type="button" class="journal-toggle" id="journal-toggle" aria-expanded="'+(state.journalOpen?"true":"false")+'" aria-controls="journal-body"><span>Journal</span><span class="journal-action"><span id="journal-action-label">'+(state.journalOpen?"Hide":"Show")+'</span> <span class="journal-chev" aria-hidden="true">▾</span></span></button></h2>'+
   '<p class="small mute" id="journal-summary" style="margin:8px 0 0">'+HISTORY.length+" past workouts · "+CARDIO_HISTORY.length+' cardio sessions</p>'+
   '<p class="small sync'+(state.sync==="error"?" err":"")+'" id="sync-status" role="status">'+esc(syncText())+"</p>"+
   '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+historyHtml()+"</div></section>";
-  var h="<h1>My Coach</h1><p class='sub'>Your personal trainer. Short and simple.</p>"+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+
+  var tw=trainerWeek(),todayText=doneToday?("Done today · "+histSets(doneToday)+" sets"):(plan?("Today · "+plan.title):"Today · Rest");
+  var h='<div class="coach-tab"><header class="coach-hero"><h1>My Coach</h1><p class="sub">Your personal trainer, Soroush.</p><div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div></header>'+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+
   '<section class="card coach"><p class="tip">Coach</p>'+
   (doneToday?'<p class="say">Done today: '+esc(doneToday.t)+'</p><p class="mute">'+histSets(doneToday)+' sets. Good work, Soroush. '+esc(restRecoveryLines(trainerWeek()).join(" "))+'</p>'
        :plan?'<p class="say">Today: '+esc(plan.title)+"</p><p class='mute'>"+esc(plan.note)+" Aim for 8–12 good reps. Hit 12 on every weighted set? Add 5 lb next time.</p>"
        :'<p class="say">Today: rest</p><p class="mute">Recovery helps you grow. Easy walk if you feel like it.</p>')+
   (doneToday?"":'<p class="small"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p>")+"</section>"+askHtml()+
-  '<section class="card"><h2>My weight</h2><div class="log">'+
+  '<section class="card weight-card"><h2>My weight</h2><div class="log">'+
   '<label>Weight (lb)<input aria-label="My weight in pounds" id="bw" type="number" inputmode="decimal" min="0" step="any" value="'+esc(state.bodyWeight)+'" placeholder="190" /></label>'+
   '<label>&nbsp;<button class="btn" id="bw-save" style="width:100%">Save</button></label></div>'+
-  (BODY_WEIGHTS.length?'<p class="small mute">Last saved: '+esc(BODY_WEIGHTS[0].lb)+" lb · "+esc(BODY_WEIGHTS[0].d)+"</p>":'<p class="small mute">No weight saved yet.</p>')+"</section>"+pushHtml()+backupHtml();
+  (BODY_WEIGHTS.length?'<p class="small mute">Last saved: '+esc(BODY_WEIGHTS[0].lb)+" lb · "+esc(BODY_WEIGHTS[0].d)+"</p>":'<p class="small mute">No weight saved yet.</p>')+"</section>"+pushHtml()+backupHtml()+"</div>";
   return h;
 }
 /* Keep the dumbbell total line in step with the weight box. */
