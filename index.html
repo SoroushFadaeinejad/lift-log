@@ -492,6 +492,18 @@ ol.steps{line-height:1.55}
  button:active:not(:disabled){transform:none}
  .toast.show{animation:none}
 }
+
+/* Photo 1 tab bar: the floating rounded bar stays exactly as it was,
+   with solid page navy behind and under it so scrolling content never
+   shows through the glass, around the rounded corners, or below the
+   tabs. The strip is z-index 4, under nav (5), so the bar's glass, border
+   and shadow stay intact; rest timer (6), toast (40) and splash (50)
+   all stay above it and usable. It also
+   catches taps, so a hidden button under the strip cannot be hit.
+   main already ends with 136px + safe-area bottom padding: the strip
+   reaches 100px + safe-area up from the bottom (bar top at 86px + 14px gap),
+   so the last content on every view scrolls fully clear of the tabs. */
+body::after{content:"";position:fixed;left:0;right:0;bottom:0;z-index:4;height:calc(100px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));background:var(--bg)}
 </style>
 </head>
 <body>
