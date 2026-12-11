@@ -968,7 +968,7 @@ function restBeep(){
 var OS_APP_ID="6b56a86e-30af-4b4b-a12f-cf75eb8ed496";
 var OS_API="https://api.onesignal.com/notifications";
 var osSdk=null,osSubId=null,osOpted=false,osPerm=false,osStatus="Not set up yet.";
-var pushSeq=0,pushDebounce=null,pushChain=Promise.resolve(),pushMessageId=null,pushConfirmedEnd=0,pushScheduledEnd=0;
+var pushSeq=0,pushDebounce=null,pushPending=null,pushMessageId=null,pushConfirmedEnd=0,pushScheduledEnd=0;
 function osGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function osSet(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){}}
 function osKey(){return osGet("liftlog-onesignal-key")||"";}
@@ -977,7 +977,8 @@ function osReady(){return OS_APP_ID.indexOf("__")!==0&&!!osSubId&&osOpted&&!!osK
 function osUuid(){try{if(crypto&&crypto.randomUUID)return crypto.randomUUID();}catch(e){}
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c==="x"?r:(r&3|8)).toString(16);});}
 function osFetch(url,opts){
-  opts=opts||{};opts.headers=Object.assign({"Content-Type":"application/json","Authorization":"Key "+osKey()},opts.headers||{});
+  opts=opts||{};opts.keepalive=true; /* let the request finish if he leaves the app */
+  opts.headers=Object.assign({"Content-Type":"application/json","Authorization":"Key "+osKey()},opts.headers||{});
   var ctl=null,t=null;
   try{ctl=new AbortController();opts.signal=ctl.signal;t=setTimeout(function(){ctl.abort();},8000);}catch(e){}
   return fetch(url,opts).then(function(r){if(t)clearTimeout(t);
@@ -1001,7 +1002,6 @@ function osCancelCurrent(){
   pushMessageId=null;pushConfirmedEnd=0;pushScheduledEnd=0;
   return osCancelId(id,end);
 }
-function osEnqueue(fn){pushChain=pushChain.then(fn,fn).catch(function(){});return pushChain;}
 /* Requested order: Lift Log first, exercise name in the middle, then
    "Rest done, next set". OneSignal's subtitle is native iOS/macOS
    (APNs) only, not web push, and the message body has no styling, so
@@ -1030,35 +1030,60 @@ function pushExerciseChanged(name){
 }
 function osDoSchedule(seq,end,exName){
   if(seq!==pushSeq)return Promise.resolve();
-  return osCancelCurrent().then(function(){
-    if(seq!==pushSeq||!osReady()||end-Date.now()<3000||!osRateOk(end))return;
-    var body={app_id:OS_APP_ID,target_channel:"push",include_subscription_ids:[osSubId],
-      headings:{en:"Lift Log"},contents:{en:(exName?exName+"\n":"")+"Rest done, next set"},
-      url:"https://soroushfadaeinejad.github.io/lift-log/?restore=1",
-      send_after:new Date(end).toISOString(),ttl:300,web_push_topic:"lift-log-rest",
-      idempotency_key:osUuid()};
-    return osFetch(OS_API+"?c=push",{method:"POST",body:JSON.stringify(body)}).then(function(r){
-      var id=r&&r.body&&r.body.id;
-      if(!r.ok||!id)return;
-      if(seq!==pushSeq)return osCancelId(id,0); /* stale tap won the race: kill it */
-      pushMessageId=id;pushConfirmedEnd=end;pushScheduledEnd=end;
-      var a=osHistory();a.push(end);osSaveHistory(a);
-    }).catch(function(){});
-  });
+  /* Start the cancel AND the new schedule in this same moment, never
+     one after the other: if Soroush swipes to Instagram or texts right
+     after logging a set, iOS can suspend this page before a "then"
+     would run, and the notification would never be scheduled. The
+     cancel names the old message id, so it cannot kill the new one.
+     Both requests are keepalive, and OneSignal holds the push on its
+     server (send_after), so it arrives at rest end whatever app he is
+     in, or with the phone locked. */
+  var oldEnd=pushScheduledEnd;
+  osCancelCurrent();
+  if(oldEnd)osForget(oldEnd); /* replaced: frees its rate-cap slot */
+  if(seq!==pushSeq||!osReady()||end-Date.now()<3000||!osRateOk(end))return Promise.resolve();
+  var body={app_id:OS_APP_ID,target_channel:"push",include_subscription_ids:[osSubId],
+    headings:{en:"Lift Log"},contents:{en:(exName?exName+"\n":"")+"Rest done, next set"},
+    url:"https://soroushfadaeinejad.github.io/lift-log/?restore=1",
+    send_after:new Date(end).toISOString(),ttl:300,web_push_topic:"lift-log-rest",
+    idempotency_key:osUuid()};
+  return osFetch(OS_API+"?c=push",{method:"POST",body:JSON.stringify(body)}).then(function(r){
+    var id=r&&r.body&&r.body.id;
+    if(!r.ok||!id)return;
+    if(seq!==pushSeq)return osCancelId(id,0); /* stale tap won the race: kill it */
+    pushMessageId=id;pushConfirmedEnd=end;pushScheduledEnd=end;
+    var a=osHistory();a.push(end);osSaveHistory(a);
+  }).catch(function(){});
 }
 function pushSchedule(end,debounceMs){
   saveSpot();
   var seq=++pushSeq,exName=pushExerciseLabel(pushExName||restEx);
-  if(pushDebounce)clearTimeout(pushDebounce);
-  pushConfirmedEnd=0;
-  pushDebounce=setTimeout(function(){pushDebounce=null;osEnqueue(function(){return osDoSchedule(seq,end,exName);});},debounceMs||0);
+  if(pushDebounce){clearTimeout(pushDebounce);pushDebounce=null;}
+  pushPending=null;pushConfirmedEnd=0;
+  /* A fresh rest (or resume) is scheduled right now, in the tap
+     itself. Only +/-15 and mid-rest exercise switches wait a moment,
+     so repeated taps become one schedule; pushFlush sends that
+     waiting one the instant he leaves the app. */
+  if(!debounceMs)return osDoSchedule(seq,end,exName);
+  pushPending={seq:seq,end:end,exName:exName};
+  pushDebounce=setTimeout(function(){pushDebounce=null;pushFlush();},debounceMs);
+}
+function pushFlush(){
+  var p=pushPending;pushPending=null;
+  if(pushDebounce){clearTimeout(pushDebounce);pushDebounce=null;}
+  if(p)return osDoSchedule(p.seq,p.end,p.exName);
 }
 function pushCancel(){
   saveSpot();
-  ++pushSeq;pushConfirmedEnd=0;
+  ++pushSeq;pushConfirmedEnd=0;pushPending=null;
   if(pushDebounce){clearTimeout(pushDebounce);pushDebounce=null;}
-  return osEnqueue(function(){return osCancelCurrent();});
+  return osCancelCurrent();
 }
+/* Leaving Lift Log (Instagram, texts, lock screen) must never lose a
+   waiting rest notification: send it to OneSignal on the way out.
+   Nothing here cancels a push; only pause/skip/finish do that. */
+if(typeof document!=="undefined")document.addEventListener("visibilitychange",function(){if(document.hidden)pushFlush();});
+if(typeof window!=="undefined")window.addEventListener("pagehide",pushFlush);
 function osRefresh(){
   try{
     if(osSdk){osSubId=osSdk.User.PushSubscription.id||null;osOpted=!!osSdk.User.PushSubscription.optedIn;osPerm=!!osSdk.Notifications.permission;}
