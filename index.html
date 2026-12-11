@@ -154,7 +154,7 @@ input:focus,select:focus{border-color:var(--acc);outline:none}
 #rest button{background:rgba(127,127,127,.28);border-radius:8px;min-height:40px;padding:0 10px;color:inherit;min-width:0}
 #rest #rest-rt{font:700 28px "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);z-index:5;padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
-nav button{flex:1;min-width:0;height:64px;color:var(--mute);display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;padding:4px 2px}
+nav button{flex:1;min-width:0;height:64px;color:var(--mute);display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;padding:4px 2px;white-space:nowrap}
 nav button[aria-current="page"]{color:var(--acc);box-shadow:inset 0 3px 0 var(--acc)}
 .toast{position:fixed;top:0;left:0;right:0;z-index:9;background:var(--grad);color:var(--accink);text-align:center;font-weight:700;padding:14px 16px;display:none}
 .toast.show{display:block}
@@ -205,6 +205,7 @@ textarea:focus{border-color:var(--acc)}
 .progress-best:first-of-type{border-top:0}
 .progress-best .pb-weight{font:700 21px "Barlow Condensed",sans-serif;color:var(--acc);white-space:nowrap}
 .bw-chart{display:block;width:100%;height:64px;margin-top:8px}
+nav .nav-emoji{font-size:21px;line-height:1;margin-right:5px}
 </style>
 </head>
 <body>
@@ -749,7 +750,7 @@ function toast(msg){var t=document.getElementById("toast");t.textContent=msg;t.c
 function fmtT(s){var mm=Math.floor(s/60),ss=s%60;return mm+":"+(ss<10?"0":"")+ss;}
 
 function renderNav(){
-  var tabs=[["plan","📋 Plan"],["cardio","❤️ Cardio"],["coach","🧠 Coach & Journal"]];
+  var tabs=[["plan","<span class='nav-emoji' aria-hidden='true'>🏋️‍♂️</span> Plan"],["cardio","❤️ Cardio"],["coach","🧠 My Coach"]];
   document.getElementById("nav").innerHTML=tabs.map(function(t){
     return '<button data-tab="'+t[0]+'"'+(state.tab===t[0]?' aria-current="page"':'')+'>'+t[1]+"</button>";
   }).join("");
@@ -1353,7 +1354,7 @@ function latestExercises(){
 }
 function nextText(sets){
   var top=0,all12=true;
-  sets.forEach(function(s){if(s[0]>top)top=s[0];if(s[1]<12)all12=false;});
+  sets.forEach(function(s){if(s[0]>top)top=s[0];if(s[0]>0&&s[1]<12)all12=false;});
   if(top===0)return "bodyweight";
   return (all12?top+5:top)+" lb";
 }
@@ -1384,7 +1385,8 @@ function daysAgoLabel(label){
 }
 function lastSessionTip(ex,last){
   var top=0,all12=true;
-  last.sets.forEach(function(s){if(s[0]>top)top=s[0];if(s[1]<12)all12=false;});
+  last.sets.forEach(function(s){if(s[0]>top)top=s[0];});
+  last.sets.forEach(function(s){if((top===0||s[0]>0)&&s[1]<12)all12=false;});
   if(top===0){
     return all12?"You hit 12 on every set last time — add weight if you can, or go for more reps.":"Close. Stay bodyweight and get all "+ex.sets+" sets to "+ex.reps+" reps first.";
   }
@@ -1399,7 +1401,7 @@ function trainerNextWeight(sets){
   var top=0,all12=true;
   sets.forEach(function(s){
     if(Number(s[0])>top)top=Number(s[0]);
-    if(Number(s[1])<12)all12=false;
+    if(Number(s[0])>0&&Number(s[1])<12)all12=false;
   });
   if(!all12||top<=0)return null;
   return {top:top,weight:top+5};
@@ -1534,7 +1536,8 @@ function nextLine(w){
 /* Rest mode: when Soroush is done for the day, the trainer stops pushing
    the workout and switches to rest for tomorrow + recovery tips. */
 function tomorrowLine(w){
-  if(w.next)return "Rest now — tomorrow is "+w.next.day+" "+w.next.title+".";
+  var i=(dow+1)%7,pi=planIndex(i),plan=pi>=0?currentWeek()[pi]:null;
+  if(plan)return "Rest now — tomorrow is "+DAY_SHORT[i]+" "+plan.title+".";
   return "Rest now — tomorrow is your rest day. Enjoy it.";
 }
 function recoveryTipsLine(w){
@@ -1648,7 +1651,7 @@ function motivationText(){
   return lines.join("\n");
 }
 function foodText(){
-  return "Eat for the muscle, Soroush. Protein 135–170 g a day — around 30–40 g at each meal.\nSimple works: eggs or Greek yogurt in the morning, chicken or fish with rice at lunch, a shake after training.\nDrink water. Skip the junk most days.";
+  return "Eat for the muscle, Soroush. Protein 135–170 g a day — around 30–40 g at each meal.\nSimple works: eggs or Greek yogurt in the morning, chicken, turkey, or tofu with rice at lunch, a shake after training.\nDrink water. Skip the junk most days.";
 }
 function tomorrowText(){
   var w=trainerWeek(),lines=[];
@@ -1690,7 +1693,7 @@ function answerTrainer(q){
       var e=le[i];
       var eq2=equipFor(e.name);
       var top2=0,all122=true;
-      e.sets.forEach(function(ss){if(ss[0]>top2)top2=ss[0];if(ss[1]<12)all122=false;});
+      e.sets.forEach(function(ss){if(ss[0]>top2)top2=ss[0];if(ss[0]>0&&ss[1]<12)all122=false;});
       var push=all122?"You hit 12 on every set last time — you are ready to go up.":"Get all sets to 12 reps first, then you go up.";
       return e.name+" — last time ("+e.date+"): "+e.sets.map(function(ss){return setTextDb(ss,eq2);}).join(", ")+". Next: "+nextText(e.sets)+". "+push;
     }
@@ -1997,17 +2000,14 @@ function earnedCards(){
   return out;
 }
 function muscleBalanceHtml(){
-  var anyFinished=false;
-  HISTORY.forEach(function(w){if(w.status==="finished")anyFinished=true;});
-  if(!anyFinished)return "";
-  var earned=earnedCards(),rows=muscleBalanceData(),h="";
+  var earned=earnedCards(),rows=muscleBalanceData(),h="",earnedHtml="";
   if(earned.length){
-    h+='<section class="card"><h2><button type="button" class="vehead" id="earned-toggle" aria-expanded="'+(state.earnedOpen?"true":"false")+'" aria-controls="earned-body"><b>You earned it</b><span>'+earned.length+' exercise'+(earned.length===1?"":"s")+'</span><span class="arr" id="earned-arrow" aria-hidden="true">'+(state.earnedOpen?"▲":"▼")+'</span></button></h2><div id="earned-body"'+(state.earnedOpen?"":" hidden")+'>';
+    earnedHtml+='<section class="card"><h2><button type="button" class="vehead" id="earned-toggle" aria-expanded="'+(state.earnedOpen?"true":"false")+'" aria-controls="earned-body"><b>You earned it</b><span>'+earned.length+' exercise'+(earned.length===1?"":"s")+'</span><span class="arr" id="earned-arrow" aria-hidden="true">'+(state.earnedOpen?"▲":"▼")+'</span></button></h2><div id="earned-body"'+(state.earnedOpen?"":" hidden")+'>';
     earned.forEach(function(c){
-      h+='<p style="margin:12px 0 0"><b>'+esc(c.name)+' · '+c.sets+' × '+c.reps+' · '+c.next+' lb'+c.ea+'</b></p>'+
+      earnedHtml+='<p style="margin:12px 0 0"><b>'+esc(c.name)+' · '+c.sets+' × '+c.reps+' · '+c.next+' lb'+c.ea+'</b></p>'+
       '<p class="mute" style="margin:2px 0 0">You hit every rep at '+c.top+' lb'+c.ea+'. Earned it: go to '+c.next+' lb'+c.ea+' and aim for '+c.lo+' to '+c.reps+' reps.</p>';
     });
-    h+='</div></section>';
+    earnedHtml+='</div></section>';
   }
   h+='<section class="card"><h2>Muscle balance</h2><p class="sub" style="margin:2px 0 4px">Hard sets in the last 7 days. Target: about 10 to 20.</p>';
   rows.forEach(function(r){
@@ -2020,7 +2020,7 @@ function muscleBalanceHtml(){
     '<p class="small mute" style="margin:4px 0 0">'+label+' · '+trainedAgoText(r.days)+'</p></div>';
   });
   h+='</section>';
-  return h;
+  return h+earnedHtml;
 }
 /* Your progress: reliable long-term numbers from finished workouts.
    Volume/estimated strength are deliberately not shown: imported
@@ -2122,18 +2122,19 @@ function progressHtml(){
   return h+'</section>';
 }
 function coachHtml(){
-  var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null, ct=cardioToday();
+  var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null, ct=cardioToday(), doneToday=completedForDateISO(dateISOOf(today));
   var sets=0;HISTORY.forEach(function(w){sets+=histSets(w);});
   var cmin=0;CARDIO_HISTORY.forEach(function(c){cmin+=Number(c.minutes)||0;});
   var j='<section class="card"><h2><button type="button" class="journal-toggle" id="journal-toggle" aria-expanded="'+(state.journalOpen?"true":"false")+'" aria-controls="journal-body"><span>Journal</span><span class="journal-action"><span id="journal-action-label">'+(state.journalOpen?"Hide":"Show")+'</span> <span class="journal-chev" aria-hidden="true">▾</span></span></button></h2>'+
   '<p class="small mute" id="journal-summary" style="margin:8px 0 0">'+HISTORY.length+" past workouts · "+CARDIO_HISTORY.length+' cardio sessions</p>'+
   '<p class="small sync'+(state.sync==="error"?" err":"")+'" id="sync-status" role="status">'+esc(syncText())+"</p>"+
   '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+historyHtml()+"</div></section>";
-  var h="<h1>Coach &amp; Journal</h1><p class='sub'>Short and simple. You're doing great.</p>"+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+
+  var h="<h1>My Coach</h1><p class='sub'>Your personal trainer. Short and simple.</p>"+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+
   '<section class="card coach"><p class="tip">Coach</p>'+
-  (plan?'<p class="say">Today: '+esc(plan.title)+"</p><p class='mute'>"+esc(plan.note)+" Aim for 8–12 good reps. Hit 12 on every set? Add 5 lb next time.</p>"
+  (doneToday?'<p class="say">Done today: '+esc(doneToday.t)+'</p><p class="mute">'+histSets(doneToday)+' sets. Good work, Soroush. '+esc(restRecoveryLines(trainerWeek()).join(" "))+'</p>'
+       :plan?'<p class="say">Today: '+esc(plan.title)+"</p><p class='mute'>"+esc(plan.note)+" Aim for 8–12 good reps. Hit 12 on every weighted set? Add 5 lb next time.</p>"
        :'<p class="say">Today: rest</p><p class="mute">Recovery helps you grow. Easy walk if you feel like it.</p>')+
-  '<p class="small"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p></section>"+askHtml()+
+  (doneToday?"":'<p class="small"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p>")+"</section>"+askHtml()+
   '<section class="card"><h2>My weight</h2><div class="log">'+
   '<label>Weight (lb)<input aria-label="My weight in pounds" id="bw" type="number" inputmode="decimal" min="0" step="any" value="'+esc(state.bodyWeight)+'" placeholder="190" /></label>'+
   '<label>&nbsp;<button class="btn" id="bw-save" style="width:100%">Save</button></label></div>'+
@@ -2490,7 +2491,7 @@ function bind(){
     state.workout.exercises.forEach(function(ex){total+=ex.logged.length;});
     if(!total){
       var wid=state.workout.id;
-      clearKeepAwake();state.workout=null;state.tab="plan";render();window.scrollTo(0,0);
+      skipRest();clearKeepAwake();state.workout=null;state.tab="plan";render();window.scrollTo(0,0);
       toast("No sets logged — nothing to save");
       if(wid)deleteWorkoutRecord(wid).then(function(){render();}).catch(function(err){
         console.error("Lift Log empty-workout cleanup failed",err);
@@ -2499,7 +2500,7 @@ function bind(){
     }
     saving.workout=true;fin.disabled=true;fin.textContent="Saving…";
     queueWorkoutSave("finished").then(function(){
-      saving.workout=false;clearKeepAwake();state.workout=null;state.tab="cardio";toast(state.sync==="local"?"Workout saved on this phone. Great job!":"Workout saved. Great job!");render();window.scrollTo(0,0);
+      saving.workout=false;skipRest();clearKeepAwake();state.workout=null;state.tab="cardio";toast(state.sync==="local"?"Workout saved on this phone. Great job!":"Workout saved. Great job!");render();window.scrollTo(0,0);
     }).catch(function(err){
       saving.workout=false;fin.disabled=false;fin.textContent="Finish workout";state.sync=localAvailable?"local":"error";
       console.error("Lift Log workout save failed",err);
