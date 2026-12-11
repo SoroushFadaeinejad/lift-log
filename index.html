@@ -955,7 +955,7 @@ function osDoSchedule(seq,end){
     if(seq!==pushSeq||!osReady()||end-Date.now()<3000||!osRateOk(end))return;
     var body={app_id:OS_APP_ID,target_channel:"push",include_subscription_ids:[osSubId],
       headings:{en:"Lift Log"},contents:{en:"Rest done, next set"},
-      url:"https://soroushfadaeinejad.github.io/lift-log/",
+      url:"https://soroushfadaeinejad.github.io/lift-log/?restore=1",
       send_after:new Date(end).toISOString(),ttl:300,web_push_topic:"lift-log-rest",
       idempotency_key:osUuid()};
     return osFetch(OS_API+"?c=push",{method:"POST",body:JSON.stringify(body)}).then(function(r){
@@ -968,12 +968,14 @@ function osDoSchedule(seq,end){
   });
 }
 function pushSchedule(end,debounceMs){
+  saveSpot();
   var seq=++pushSeq;
   if(pushDebounce)clearTimeout(pushDebounce);
   pushConfirmedEnd=0;
   pushDebounce=setTimeout(function(){pushDebounce=null;osEnqueue(function(){return osDoSchedule(seq,end);});},debounceMs||0);
 }
 function pushCancel(){
+  saveSpot();
   ++pushSeq;pushConfirmedEnd=0;
   if(pushDebounce){clearTimeout(pushDebounce);pushDebounce=null;}
   return osEnqueue(function(){return osCancelCurrent();});
@@ -1164,6 +1166,7 @@ function render(){
   else if(state.tab==="cardio")app.innerHTML='<div class="cardio-tab">'+cardioHtml()+"</div>";
   else app.innerHTML=coachHtml();
   bind();
+  saveSpot();
 }
 function noticeHtml(){
   return '<p class="small sync'+(state.sync==="error"?" err":"")+'" style="margin:6px 0 0" role="status">'+esc(syncText())+"</p>";
@@ -1522,6 +1525,131 @@ function resumeWorkout(w){
   state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";state.removeConfirmEx=-1;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
   toast("Picked up where you left off — your sets are saved");
   return true;
+}
+/* Same-spot restore for rest notifications. The app quietly remembers
+   where Soroush is on this phone (tab, workout, open exercise, scroll,
+   rest timer) as he uses it, when a set is logged / rest is scheduled,
+   and when the page hides. Rest notifications open Lift Log with
+   ?restore=1, and only that launch puts him back in the same spot —
+   a normal fresh open still starts on Plan like before. If iOS kept
+   the app in memory it simply comes forward untouched; this covers
+   the case where iOS killed it while the phone was locked. */
+var SPOT_KEY="liftlog-spot-v1",spotPending=null,spotScroll=null,spotUserMoved=false,spotScrollT=null;
+function spotRef(w){return w?{id:w.id||null,title:w.title||w.t||"",dateISO:w.dateISO||""}:null;}
+function saveSpot(){
+  try{
+    var ex=state.workout&&state.openEx>=0?state.workout.exercises[state.openEx]:null;
+    localStorage.setItem(SPOT_KEY,JSON.stringify({
+      at:Date.now(),tab:state.tab,selected:state.selected,
+      workout:spotRef(state.workout),viewing:spotRef(state.viewing),
+      openEx:state.openEx,openExName:ex?ex.name:"",
+      openGroups:state.openGroups||{},openVe:state.openVe||{},
+      showForm:!!state.showForm,wsOpen:!!state.wsOpen,showPlates:!!state.showPlates,
+      journalOpen:!!state.journalOpen,earnedOpen:!!state.earnedOpen,
+      phasePreview:!!state.phasePreview,cardioSec:state.cardioSec||0,
+      rest:{end:restEnd||0,paused:restPaused,ex:restEx||"",total:restTotal||0},
+      scroll:spotScroll!==null?spotScroll:(window.scrollY||document.documentElement.scrollTop||0)
+    }));
+  }catch(e){}
+}
+function findSpotWorkout(ref){
+  if(!ref)return null;
+  var found=null;
+  HISTORY.forEach(function(w){
+    if(found)return;
+    if(ref.id&&w.id===ref.id)found=w;
+    else if(!ref.id&&w.dateISO===ref.dateISO&&w.t===ref.title)found=w;
+  });
+  /* A workout saved locally without an id can gain its Firebase id
+     after the spot was written; fall back to date + title. */
+  if(!found)HISTORY.forEach(function(w){
+    if(!found&&w.dateISO===ref.dateISO&&w.t===ref.title)found=w;
+  });
+  return found;
+}
+function applySpot(spot,finalTry){
+  if(!spot||typeof spot!=="object")return false;
+  if(["plan","cardio","coach"].indexOf(spot.tab)>=0)state.tab=spot.tab;
+  if(typeof spot.selected==="number"&&spot.selected>=0&&spot.selected<=6)state.selected=spot.selected;
+  state.openGroups=spot.openGroups&&typeof spot.openGroups==="object"?spot.openGroups:{};
+  state.openVe=spot.openVe&&typeof spot.openVe==="object"?spot.openVe:{};
+  state.journalOpen=!!spot.journalOpen;state.earnedOpen=!!spot.earnedOpen;
+  state.phasePreview=!!spot.phasePreview;
+  state.cardioSec=Number(spot.cardioSec)||0;state.cardioRunning=false;
+  state.workout=null;state.viewing=null;
+  if(spot.workout){
+    var w=findSpotWorkout(spot.workout);
+    if(!w){
+      if(!finalTry){spotPending=spot;return false;}
+      state.tab="plan";spotScroll=0;return true; /* gone: plain Plan */
+    }
+    if(w.status==="finished"){state.tab="plan";spotScroll=0;return true;}
+    state.workout={id:w.id||null,title:w.t,dateISO:w.dateISO,
+      sortAt:w.sortAt||new Date().getTime(),exercises:exercisesFromWorkoutRecord(w)};
+    var oi=-1;
+    state.workout.exercises.forEach(function(ex,i){if(oi<0&&spot.openExName&&ex.name===spot.openExName)oi=i;});
+    if(oi<0&&typeof spot.openEx==="number")oi=spot.openEx;
+    state.openEx=oi>=0&&oi<state.workout.exercises.length?oi:-1;
+    state.showForm=!!spot.showForm;state.wsOpen=!!spot.wsOpen;state.showPlates=!!spot.showPlates;
+    state.keepW="";state.removeConfirmEx=-1;state.keepAwake=false;
+  }else if(spot.viewing){
+    var v=findSpotWorkout(spot.viewing);
+    if(!v){
+      if(!finalTry){spotPending=spot;return false;}
+      state.tab="plan";spotScroll=0;return true;
+    }
+    state.viewing={id:v.id||null,d:v.d,dateISO:v.dateISO,sortAt:v.sortAt,t:v.t,
+      ex:(v.ex||[]).map(function(e){return[e[0],e[1].map(function(s){return[s[0],s[1]];})];}),
+      source:v.source||"",status:v.status||"finished",
+      addedEx:(v.addedEx||[]).map(function(a){return{name:a.name,sets:a.sets,reps:a.reps,muscle:a.muscle};})};
+    state.veConfirm=null;state.tab="plan";
+  }
+  /* Rest bar back the way it was. A rest that just ended shows "Go"
+     without beeping again — the notification already did that job. */
+  var r=spot.rest||{};
+  if(r.paused!==null&&r.paused!==undefined&&Number(r.paused)>0){
+    restPaused=Number(r.paused);restEnd=0;restEx=r.ex||"";restTotal=Number(r.total)||0;restFired=false;
+  }else if(Number(r.end)>Date.now()-10*60*1000){
+    restEnd=Number(r.end);restPaused=null;restEx=r.ex||"";restTotal=Number(r.total)||0;
+    restFired=restEnd<=Date.now();
+  }
+  spotScroll=Number(spot.scroll)||0;
+  return true;
+}
+function scrollToSpot(){
+  if(spotScroll===null)return;
+  var y=spotScroll;
+  window.scrollTo(0,y);
+  /* Layout can settle a beat later (fonts, form photos); nudge back
+     unless Soroush has already started scrolling himself. */
+  [120,450].forEach(function(ms){
+    setTimeout(function(){if(!spotUserMoved&&spotScroll!==null)window.scrollTo(0,y);},ms);
+  });
+  setTimeout(function(){spotScroll=null;saveSpot();},650);
+}
+function restoreSpotFromNotification(){
+  try{
+    if(!/[?&]restore=1(?:&|$)/.test(window.location.search||""))return false;
+    try{history.replaceState(null,"",window.location.pathname+(window.location.hash||""));}catch(e){}
+    var spot=JSON.parse(localStorage.getItem(SPOT_KEY)||"null");
+    if(!spot||!spot.at||Date.now()-spot.at>24*60*60*1000)return false;
+    return applySpot(spot,false);
+  }catch(e){return false;}
+}
+function applyPendingSpot(){
+  if(!spotPending)return false;
+  var spot=spotPending;spotPending=null;
+  return applySpot(spot,true);
+}
+if(typeof window!=="undefined"){
+  window.addEventListener("scroll",function(){
+    if(spotScrollT)clearTimeout(spotScrollT);
+    spotScrollT=setTimeout(saveSpot,150);
+  },{passive:true});
+  window.addEventListener("touchstart",function(){spotUserMoved=true;},{passive:true});
+  window.addEventListener("wheel",function(){spotUserMoved=true;},{passive:true});
+  window.addEventListener("pagehide",saveSpot);
+  document.addEventListener("visibilitychange",function(){if(document.hidden)saveSpot();});
 }
 /* Past-workout edits: update the existing Firestore document (same id,
    same status) — never a new document. The local HISTORY entry is updated
@@ -3321,7 +3449,9 @@ function renderAfterSync(){
   var active=document.activeElement;
   var typing=active&&/INPUT|TEXTAREA|SELECT/.test(active.tagName);
   if(state.workout||typing)return;
+  var y=window.scrollY||0;
   render();
+  if(y)window.scrollTo(0,y);
 }
 var firebaseInitInFlight=false,firebaseRetryTimer=null;
 function scheduleFirebaseRetry(delayMs){
@@ -3367,7 +3497,7 @@ function initFirebase(){
     firebaseInitInFlight=false;
     writeLocal();
     return syncLocalToFirebase(merged).then(importWatchInbox).then(function(){
-      if(adoptInProgressIntoState())render();else renderAfterSync();
+      if(applyPendingSpot()){render();scrollToSpot();}else if(adoptInProgressIntoState())render();else renderAfterSync();
       return data;
     });
   }).catch(function(err){
@@ -3559,7 +3689,10 @@ setInterval(paintRest,250);
    reconnects and syncs the sets saved on this phone. */
 window.addEventListener("online",function(){scheduleFirebaseRetry(2000);});
 document.addEventListener("visibilitychange",function(){if(!document.hidden)scheduleFirebaseRetry(2000);});
+restoreSpotFromNotification();
 render();
+scrollToSpot();
+paintRest();
 initFirebase();
 </script>
 </body>
