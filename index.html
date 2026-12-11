@@ -503,6 +503,8 @@ ol.steps{line-height:1.55}
    main already ends with 136px + safe-area bottom padding: the strip
    reaches 100px + safe-area up from the bottom (bar top at 86px + 14px gap),
    so the last content on every view scrolls fully clear of the tabs. */
+.copy-guard{margin:0 0 16px;padding:16px;border:2px solid #ff7a7a;border-radius:18px;background:#2a0f18;color:#fff;line-height:1.5}
+.copy-guard h2{margin:0 0 8px;font-size:20px}.copy-guard p{margin:6px 0}.copy-guard .btn{margin-top:10px}
 body::after{content:"";position:fixed;left:0;right:0;bottom:0;z-index:4;height:calc(100px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));background:var(--bg)}
 </style>
 </head>
@@ -663,6 +665,59 @@ var deletedWorkoutIds=[];
 var deletedWorkouts=[];
 var removedAddedEx=[];
 var phaseDirtyLocal=false;
+/* Wrong-copy guard (Dec 10 + 11 bug). Anonymous Firebase sign-in is
+   per iOS storage box: the Home Screen app, a Chrome/Safari tab and a
+   notification tap can each be a different anonymous account with its
+   own localStorage, so a full workout saved perfectly in one copy is
+   invisible in the other. There is no real login provider enabled to
+   unify them from code alone, so the app now knows Soroush's main
+   account and the other account his Dec 10/11 workouts landed in,
+   remembers which account THIS copy is (so the guard works offline
+   and before Firebase answers), and refuses to log in the wrong copy
+   instead of silently saving where he will never see it. A brand-new
+   account is blocked too until he says it is his usual Lift Log, so a
+   fresh context can never quietly become a third copy, and he is
+   never locked out if iOS ever resets his usual copy. */
+var MAIN_UID="1aKx2wX4wXRz2kg5ckRp08FfBE02";
+var WRONG_UID="WGnrtOTR1DeoVt3EUBrJjT9anMg2";
+var knownUid="";
+try{knownUid=localStorage.getItem("liftlog-uid-v1")||"";}catch(e){}
+function rememberUid(uid){knownUid=uid||knownUid;try{if(knownUid)localStorage.setItem("liftlog-uid-v1",knownUid);}catch(e){}}
+function copyKind(){
+  if(!knownUid)return "checking";
+  if(knownUid===MAIN_UID)return "main";
+  if(knownUid===WRONG_UID)return "wrong";
+  var ok="";try{ok=localStorage.getItem("liftlog-approved-uid")||"";}catch(e){}
+  return ok===knownUid?"main":"unknown";
+}
+function saveBlocked(){var k=copyKind();return k==="wrong"||k==="unknown";}
+function blockedError(){return new Error("Wrong copy of Lift Log — nothing was saved here.");}
+function copyWhere(){
+  var standalone=false;
+  try{standalone=!!(window.navigator&&window.navigator.standalone)||!!(window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches);}catch(e){}
+  return standalone?"the Home Screen app":"a browser tab";
+}
+function copyGuardHtml(){
+  var k=copyKind();if(k!=="wrong"&&k!=="unknown")return "";
+  if(k==="wrong")return '<section class="copy-guard" role="alert"><h2>Wrong copy of Lift Log</h2>'+
+    '<p><b>Do not log here.</b> This is the other copy ('+copyWhere()+'). Workouts saved here do not show in your usual Lift Log. That is what happened on Dec 10 and Dec 11.</p>'+
+    '<p>Close this, then open Lift Log the other way — the way where you see your workouts. You can look here, but saving is off.</p></section>';
+  return '<section class="copy-guard" role="alert"><h2>Is this your usual Lift Log?</h2>'+
+    '<p>This copy ('+copyWhere()+') is signed in as a new account, so saving is off. If this is not where you usually see your workouts, close it and open Lift Log the usual way.</p>'+
+    '<button class="btn wide" id="copy-approve">This is my usual Lift Log</button></section>';
+}
+/* Append-only journal on this phone: every workout save is added here
+   and merges/sync never rewrite it, so the sets as logged survive even
+   if a sync merge ever picks the wrong copy. */
+function journalWorkout(record){
+  if(!localAvailable||!record)return;
+  try{
+    var j=JSON.parse(localStorage.getItem("liftlog-journal-v1")||"[]");
+    if(!Array.isArray(j))j=[];
+    j.push({at:Date.now(),record:JSON.parse(JSON.stringify(record))});
+    localStorage.setItem("liftlog-journal-v1",JSON.stringify(j.slice(-400)));
+  }catch(e){}
+}
 function readLocal(){
   if(!localAvailable)return null;
   try{var d=JSON.parse(localStorage.getItem(LOCAL_KEY)||"null");return d&&typeof d==="object"?d:null;}catch(e){return null;}
@@ -724,11 +779,20 @@ function deletedWorkoutMatches(t,rec){
 function isDeletedWorkout(rec){
   if(!rec)return false;
   if(rec.id&&deletedWorkoutIds.indexOf(rec.id)>=0&&!deletedWorkouts.some(function(t){return t.id===rec.id;}))return true;
-  return deletedWorkouts.some(function(t){return deletedWorkoutMatches(t,rec)&&(Number(t.revAt)||0)>=revOf(rec);});
+  return deletedWorkouts.some(function(t){
+    if(!deletedWorkoutMatches(t,rec))return false;
+    /* A deletion only deletes the copy it actually saw (or older).
+       A fuller/newer copy it never saw is kept, not filtered out.
+       Legacy tombstones (no baseRev) never delete an unstamped
+       non-empty workout. */
+    if(t.baseRev!==undefined)return (Number(t.baseRev)||0)>=revOf(rec);
+    if(!revOf(rec)&&(rec.ex||[]).length)return false;
+    return (Number(t.revAt)||0)>=revOf(rec);
+  });
 }
-function addDeletedWorkout(rec,revAt){
+function addDeletedWorkout(rec,revAt,baseRev){
   if(!rec)return;
-  var t={id:rec.id||null,dateISO:rec.dateISO||"",t:rec.t||rec.title||"",
+  var t={id:rec.id||null,dateISO:rec.dateISO||"",t:rec.t||rec.title||"",baseRev:baseRev!==undefined?Number(baseRev)||0:revOf(rec),
     revAt:Number(revAt)||revOf(rec)||Date.now()};
   deletedWorkouts=deletedWorkouts.filter(function(x){return !deletedWorkoutMatches(x,t);});
   deletedWorkouts.push(t);
@@ -748,6 +812,7 @@ function stampWorkoutRev(record){
      and any deletion tombstone), even for two taps in the same
      millisecond or a clock that moved. */
   var prev=revOf(record);
+  record.baseRev=prev; /* the copy this screen actually started from */
   HISTORY.forEach(function(w){
     if((record.id&&w.id===record.id)||(w.dateISO===record.dateISO&&w.t===record.t))prev=Math.max(prev,revOf(w));
   });
@@ -764,6 +829,7 @@ function authoritativeWorkout(winner,loser){
     source:winner.source||loser.source||"app",status:winner.status||loser.status||"in-progress"};
   var ae=(winner.addedEx||[]).filter(function(a){return a&&a.name&&!isRemovedAddedEx(mid,mt,a.name);});
   if(ae.length)out.addedEx=ae.map(function(a){return{name:a.name,sets:a.sets,reps:a.reps,muscle:a.muscle};});
+  if(winner.baseRev!==undefined)out.baseRev=Number(winner.baseRev)||0;
   return out;
 }
 /* Added exercises recorded on a workout: union by name, keeping the
@@ -787,7 +853,22 @@ function mergeWorkoutRecords(a,b){
   /* Newer copy wins whole (b is the current/local copy at every call
      site, so it also wins an exact revision tie). Only two copies with
      no revision at all fall through to the old union below. */
-  if(revOf(a)||revOf(b))return revOf(a)>revOf(b)?authoritativeWorkout(a,b):authoritativeWorkout(b,a);
+  if(revOf(a)||revOf(b)){
+    var newer=revOf(a)>revOf(b)?a:b,older=newer===a?b:a;
+    var nSets=(newer.ex||[]).reduce(function(n,e){return n+((e&&e[1])||[]).length;},0);
+    var oSets=(older.ex||[]).reduce(function(n,e){return n+((e&&e[1])||[]).length;},0);
+    if(newer.baseRev!==undefined){
+      /* Newer copy started from the older one: it wins whole, so a
+         deleted set stays deleted. Newer copy never saw the older
+         one (stale screen / blind start): fall through to the union
+         below so a small copy can never destroy a fuller workout. */
+      if((Number(newer.baseRev)||0)>=revOf(older))return authoritativeWorkout(newer,older);
+    }else if(nSets>0&&!(!revOf(older)&&oSets>nSets)){
+      /* Legacy stamped copy: wins, unless it is empty or smaller than
+         an unstamped fuller workout it may never have seen. */
+      return authoritativeWorkout(newer,older);
+    }
+  }
   var id=a.id||b.id||null, exMap={}, order=[];
   var mid=a.dateISO||b.dateISO,mt=a.t||b.t;
   /* A removed added exercise stays removed. The older copy (a) can
@@ -809,7 +890,8 @@ function mergeWorkoutRecords(a,b){
   var sa=histSets(a),sb=histSets(b);
   var finished=(a.status==="finished"&&sa>=sb)||(b.status==="finished"&&sb>=sa);
   var out={id:id,d:a.d||b.d,dateISO:a.dateISO||b.dateISO,sortAt:Math.max(a.sortAt||0,b.sortAt||0)||a.sortAt||b.sortAt,
-    t:a.t||b.t,ex:ex,source:a.source||b.source||"app",status:finished?"finished":"in-progress"};
+    t:a.t||b.t,ex:ex,revAt:Math.max(revOf(a),revOf(b)),baseRev:Math.max(revOf(a),revOf(b)),
+    source:a.source||b.source||"app",status:finished?"finished":"in-progress"};
   var ae=mergeAddedEx(
     (a.addedEx||[]).filter(function(x){return !x||!x.name||!isRemovedAddedEx(mid,mt,x.name);}),
     (b.addedEx||[]).filter(function(x){return !x||!x.name||!isRemovedAddedEx(mid,mt,x.name);}));
@@ -855,7 +937,7 @@ function removeWorkoutLocal(record){
     return !match;
   });
   if(!removedId&&record.id)removedId=record.id;
-  addDeletedWorkout({id:removedId||record.id||null,dateISO:record.dateISO,t:record.t},revOf(record)||Date.now());
+  addDeletedWorkout({id:removedId||record.id||null,dateISO:record.dateISO,t:record.t},revOf(record)||Date.now(),record.baseRev!==undefined?record.baseRev:revOf(record));
   return removedId;
 }
 function writeLocal(){
@@ -959,7 +1041,17 @@ function mergeLocalWithFirebase(data){
   var b=mergeById(BODY_WEIGHTS,data.bodyWeights||[]);
   return {workouts:w.merged,workoutsToPush:w.toPush,cardio:c.merged,cardioToPush:c.toPush,bodyWeights:b.merged,bodyToPush:b.toPush};
 }
+function superseded(rec){
+  /* A queued older save must not overwrite a newer copy this phone
+     already knows. The newer queued save writes instead. */
+  var yes=false;
+  HISTORY.forEach(function(w){
+    if(((rec.id&&w.id===rec.id)||(w.dateISO===rec.dateISO&&w.t===rec.t))&&revOf(w)>revOf(rec))yes=true;
+  });
+  return yes;
+}
 function pushWorkoutToFirebase(rec){
+  if(saveBlocked()||superseded(rec))return Promise.resolve();
   if(!firebaseDb||!firebaseUid)return Promise.resolve();
   var ref=rec.id?userRef().collection("workouts").doc(rec.id):userRef().collection("workouts").doc();
   rec.id=ref.id;
@@ -982,6 +1074,7 @@ function pushPhaseToFirebase(){
   return userRef().collection("meta").doc("state").set({phase:{number:phaseState.number,startISO:phaseState.startISO,snoozedUntilISO:phaseState.snoozedUntilISO||null},updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).then(function(){phaseDirtyLocal=false;writeLocal();}).catch(function(err){console.error("Lift Log phase sync failed",err);});
 }
 function syncLocalToFirebase(merged){
+  if(saveBlocked())return Promise.resolve(); /* wrong/new copy: look only */
   /* Push every local-only change to Firebase, then clear the tombstones. */
   var chain=Promise.resolve();
   merged.workoutsToPush.forEach(function(rec){chain=chain.then(function(){return pushWorkoutToFirebase(rec);});});
@@ -1368,7 +1461,10 @@ function render(){
   if(state.tab==="plan")app.innerHTML='<div class="plan-tab">'+(state.workout?workoutHtml():state.viewing?viewEditHtml():planHtml())+"</div>";
   else if(state.tab==="cardio")app.innerHTML='<div class="cardio-tab">'+cardioHtml()+"</div>";
   else app.innerHTML=coachHtml();
+  app.innerHTML=copyGuardHtml()+app.innerHTML;
   bind();
+  var ca=document.getElementById("copy-approve");
+  if(ca)ca.onclick=function(){try{localStorage.setItem("liftlog-approved-uid",knownUid);}catch(e){}render();};
   saveSpot();
 }
 function noticeHtml(){
@@ -1862,6 +1958,7 @@ if(typeof window!=="undefined"){
 var viewSaveChain=Promise.resolve();
 function saveViewing(){
   var v=state.viewing;if(!v)return Promise.resolve();
+  if(saveBlocked()){toast("Wrong copy of Lift Log — nothing was saved here.");return Promise.resolve();}
   var record={id:v.id||null,d:v.d,dateISO:v.dateISO,sortAt:v.sortAt,t:v.t,
     ex:v.ex.map(function(e){return[e[0],e[1].map(function(s){return[Number(s[0])||0,Number(s[1])||0];})];}),
     source:v.source||"app",status:v.status||"finished"};
@@ -1875,7 +1972,7 @@ function saveViewing(){
   var foundNow=false;
   HISTORY=HISTORY.map(function(w){if(w.id===record.id){foundNow=true;return record;}return w;});
   if(!foundNow)HISTORY.unshift(record);
-  sortNewestFirst(HISTORY);writeLocal();
+  sortNewestFirst(HISTORY);writeLocal();journalWorkout(record);
   function run(){
     var found=false;
     HISTORY=HISTORY.map(function(w){if(w.id===record.id){found=true;return record;}return w;});
@@ -3668,6 +3765,7 @@ function workoutDocData(record){
     source:record.source||"app",
     status:record.status||"finished",
     revAt:revOf(record),
+    baseRev:record.baseRev!==undefined?Number(record.baseRev)||0:revOf(record),
     createdAt:firebase.firestore.FieldValue.serverTimestamp(),
     updatedAt:firebase.firestore.FieldValue.serverTimestamp()
   };
@@ -3718,6 +3816,7 @@ function docToWorkout(doc){
     revAt:Number(data.revAt)||0
   };
   if(addedEx.length)rec.addedEx=addedEx;
+  if(data.baseRev!==undefined)rec.baseRev=Number(data.baseRev)||0;
   return rec;
 }
 function docToCardio(doc){
@@ -3772,7 +3871,7 @@ function watchInboxRecord(doc){
   return rec;
 }
 function importWatchInbox(){
-  if(!firebaseDb||!firebaseUid)return Promise.resolve(0);
+  if(!firebaseDb||!firebaseUid||saveBlocked())return Promise.resolve(0);
   return firebaseDb.collection("cardioInbox").doc(firebaseUid).collection("items").get()
   .then(function(snap){
     watchSyncReady=true;
@@ -3840,10 +3939,13 @@ function ensureAnonymousUser(){
       if(unsubscribe)unsubscribe();
       reject(err);
     }
-    unsubscribe=auth.onAuthStateChanged(function(user){
+    var start=function(){unsubscribe=auth.onAuthStateChanged(function(user){
       if(user)done(user);
       else auth.signInAnonymously().catch(fail);
-    },fail);
+    },fail);};
+    /* Explicit local persistence: keep the same anonymous account in
+       this copy across closes, instead of relying on the default. */
+    try{auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).then(start,start);}catch(e){start();}
   });
 }
 function userRef(){return firebaseDb.collection("users").doc(firebaseUid);}
@@ -3929,6 +4031,8 @@ function initFirebase(){
     return ensureAnonymousUser();
   }).then(function(user){
     firebaseUid=user.uid;
+    rememberUid(user.uid);
+    if(saveBlocked())render();
     return user;
   });
   firebaseHistoryReady=firebaseAuthReady.then(function(){
@@ -3977,6 +4081,7 @@ function saveWorkoutRecord(record){
   upsertWorkoutLocal(record);
   writeLocal();
   return waitForFirebase().then(function(){
+    if(superseded(record))return null;
     var ref=record.id?userRef().collection("workouts").doc(record.id):userRef().collection("workouts").doc();
     record.id=ref.id;
     return ref.set(workoutDocData(record));
@@ -3991,6 +4096,7 @@ function saveWorkoutRecord(record){
   });
 }
 function deleteWorkoutRecord(id){
+  if(saveBlocked())return Promise.reject(blockedError());
   var gone=null;
   HISTORY.forEach(function(w){if(w.id===id)gone=w;});
   if(gone)addDeletedWorkout(gone,Math.max(Date.now(),revOf(gone)+1));
@@ -4027,9 +4133,11 @@ function workoutRecordFromState(status){
   return rec;
 }
 function queueWorkoutSave(status){
+  if(saveBlocked())return Promise.reject(blockedError());
   var record=workoutRecordFromState(status);
   stampWorkoutRev(record);
   if(state.workout)state.workout.revAt=record.revAt;
+  journalWorkout(record);
   /* Apply on this phone synchronously: a deleted set is gone from
      HISTORY and localStorage before any queued/Firebase write, so an
      immediate close or a failed sync cannot resurrect it. */
@@ -4112,6 +4220,7 @@ function adoptInProgressIntoState(){
   return true;
 }
 function saveCardioRecord(record){
+  if(saveBlocked())return Promise.reject(blockedError());
   if(!record.id)record.id="local-c-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
   CARDIO_HISTORY.unshift(record);
   sortNewestFirst(CARDIO_HISTORY);
@@ -4128,6 +4237,7 @@ function saveCardioRecord(record){
   });
 }
 function saveBodyWeightRecord(record){
+  if(saveBlocked())return Promise.reject(blockedError());
   if(!record.id)record.id="local-w-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
   BODY_WEIGHTS.unshift(record);
   sortNewestFirst(BODY_WEIGHTS);
