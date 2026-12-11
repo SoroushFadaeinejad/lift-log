@@ -341,6 +341,11 @@ nav .nav-emoji{font-size:21px;line-height:1;margin-right:5px}
 .cardio-tab .cardio-timer-row{margin-top:18px;padding:14px;border:1px solid rgba(112,151,235,.18);border-radius:19px;background:rgba(5,11,24,.38)}
 .cardio-tab .timer{font-size:50px;line-height:1;color:#fff}
 .cardio-tab .cardio-timer-row .btn{min-width:132px}
+/* Buttons never break a word in the middle (the card's break-word let
+   "Resume" wrap as "Resum / e" when the flex row squeezed it). */
+.btn,.phase-next,.chip,#rest button{overflow-wrap:normal;word-break:normal}
+.row>.btn{flex:none;white-space:nowrap}
+.plan-tab .resume-card .resume-btn{display:block;width:100%;margin-top:16px;white-space:nowrap}
 #rest{border:1px solid rgba(0,196,253,.42);border-radius:21px;padding:12px;background:linear-gradient(155deg,#12265A,#08142F);box-shadow:0 18px 42px rgba(0,0,0,.42)}
 #rest button{flex:1 1 auto;min-height:48px;border-radius:13px;background:rgba(174,192,228,.16);font-weight:700}
 #rest #rest-rt{font-size:34px;line-height:1}
@@ -1151,10 +1156,10 @@ function planHtml(){
   if(prog){
     var progEx=exercisesFromWorkoutRecord(prog),target=0,done=0,isToday=prog.dateISO===dateISOOf(today);
     progEx.forEach(function(ex){target+=Number(ex.sets)||0;done+=ex.logged.length;});
-    h+='<section class="card"><div class="row"><div><h2>Workout in progress</h2>'+
+    h+='<section class="card resume-card"><h2>Workout in progress</h2>'+
     '<p style="margin:4px 0 0"><b>'+esc(prog.t)+'</b>'+(isToday?"":" <span class='mute'>· "+esc(prog.d)+"</span>")+'</p>'+
-    '<p class="mute small" style="margin:4px 0 0">'+done+(target?" of "+target:"")+' sets · your sets are saved</p></div>'+
-    '<button class="btn" id="resume">Resume</button></div></section>';
+    '<p class="mute small" style="margin:4px 0 0">'+done+(target?" of "+target:"")+' sets · your sets are saved</p>'+
+    '<button class="btn resume-btn" id="resume">Resume</button></section>';
   }
   h+='<div class="strip" role="group" aria-label="Choose a day">';
   for(var i=0;i<7;i++){
