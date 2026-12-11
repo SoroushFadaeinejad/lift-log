@@ -1143,10 +1143,10 @@ function doneMessageHtml(plan,doneRec){
   return '<p class="done-note">'+esc(msg)+'</p>'+(enc||"");
 }
 function planHtml(){
-  var ph=phaseInfo(), idx=planIndex(state.selected), plan=idx>=0?currentWeek()[idx]:null;
+  var idx=planIndex(state.selected), plan=idx>=0?currentWeek()[idx]:null;
   var ct=cardioToday();
   var doneSel=completedForDateISO(dayDateISO(state.selected));
-  var h='<header class="tab-hero"><h1>Your week</h1><p class="sub">Phase '+ph.phase+" · Week "+ph.week+" of 8 · "+esc(ph.focus)+"</p>"+noticeHtml()+"</header>";
+  var h='<header class="tab-hero"><h1>Your week</h1>'+noticeHtml()+"</header>";
   var prog=inProgressWorkout();
   if(prog){
     var progEx=exercisesFromWorkoutRecord(prog),target=0,done=0,isToday=prog.dateISO===dateISOOf(today);
@@ -1191,7 +1191,6 @@ function planHtml(){
       });
     });
   }
-  h+=phaseCardHtml();
   h+=recentHtml();
   return h;
 }
