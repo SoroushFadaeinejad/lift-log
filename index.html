@@ -466,6 +466,13 @@ ol.steps{line-height:1.55}
  .cardio-tab .cardio-timer-row .btn{width:100%;min-width:0}
  .splash img{width:124px;height:124px}.splash span{font-size:34px}
 }
+/* The name is already beside the logo; on the iPhone Home Screen app,
+   keep that whole row below the time/status bar even if iOS reports a
+   zero top safe-area inset. */
+.brand span{white-space:nowrap;flex:none}
+@media(display-mode:standalone) and (max-width:600px){
+ .brand{padding-top:calc(max(env(safe-area-inset-top,0px),50px) + 14px)}
+}
 @media (prefers-reduced-motion:reduce){
  button{transition:none}
  button:active:not(:disabled){transform:none}
