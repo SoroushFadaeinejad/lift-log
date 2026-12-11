@@ -315,6 +315,7 @@ var LOCAL_KEY="liftlog-local-v1";
 var localAvailable=true;
 try{localStorage.setItem("liftlog-test","1");localStorage.removeItem("liftlog-test");}catch(e){localAvailable=false;}
 var deletedWorkoutIds=[];
+var removedAddedEx=[];
 var phaseDirtyLocal=false;
 function readLocal(){
   if(!localAvailable)return null;
@@ -324,6 +325,39 @@ function sameWorkout(a,b){
   if(!a||!b)return false;
   if(a.id&&b.id)return a.id===b.id;
   return !!(a.dateISO&&a.dateISO===b.dateISO&&a.t===b.t);
+}
+/* Removed added exercises (tombstones): a removal must survive a
+   Firebase re-sync. The merge below is a union (longer sets win), so
+   without this a stale cloud copy would resurrect a removed exercise
+   on Resume/reload. A tombstone is cleared only when the exercise is
+   re-added to the same workout. */
+function removedAddedExKey(dateISO,t,name){return (dateISO||"")+"|"+(t||"")+"|"+(name||"");}
+function isRemovedAddedEx(dateISO,t,name){
+  var k=removedAddedExKey(dateISO,t,name),i;
+  for(i=0;i<removedAddedEx.length;i++){if(removedAddedEx[i]===k)return true;}
+  return false;
+}
+function addRemovedAddedEx(dateISO,t,name){
+  var k=removedAddedExKey(dateISO,t,name);
+  if(removedAddedEx.indexOf(k)<0)removedAddedEx.push(k);
+}
+function clearRemovedAddedEx(dateISO,t,name){
+  var k=removedAddedExKey(dateISO,t,name);
+  removedAddedEx=removedAddedEx.filter(function(x){return x!==k;});
+}
+function firebaseRecordHasRemovedAddedEx(rec){
+  /* True when the cloud copy still lists an added exercise this phone
+     deliberately removed — the merged (clean) record must then be
+     pushed up so the removal reaches Firebase instead of resurrecting. */
+  if(!rec)return false;
+  var i,ex=rec.ex||[],ae=rec.addedEx||[];
+  for(i=0;i<ex.length;i++){
+    if(ex[i]&&ex[i][0]&&isRemovedAddedEx(rec.dateISO,rec.t,ex[i][0]))return true;
+  }
+  for(i=0;i<ae.length;i++){
+    if(ae[i]&&ae[i].name&&isRemovedAddedEx(rec.dateISO,rec.t,ae[i].name))return true;
+  }
+  return false;
 }
 /* Added exercises recorded on a workout: union by name, keeping the
    fuller (more sets) entry when both copies list the same one. */
@@ -343,6 +377,14 @@ function mergeWorkoutRecords(a,b){
      keeping the longer sets for each exercise, a real id if either has
      one, and "finished" when the fuller version is finished. */
   var id=a.id||b.id||null, exMap={}, order=[];
+  var mid=a.dateISO||b.dateISO,mt=a.t||b.t;
+  /* A removed added exercise stays removed. The older copy (a) can
+     still hold it and its sets, so drop it from a before merging —
+     the current copy (b) is the one that counts: when it has sets for
+     that name they win, and when it has none the exercise is gone.
+     (a is the cloud copy in a re-sync merge, and the pre-removal copy
+     in a local upsert.) */
+  var aEx=(a.ex||[]).filter(function(e){return !e||!e[0]||!isRemovedAddedEx(mid,mt,e[0]);});
   function addEx(list){
     (list||[]).forEach(function(e){
       if(!e)return;
@@ -350,13 +392,15 @@ function mergeWorkoutRecords(a,b){
       else if((e[1]||[]).length>(exMap[e[0]][1]||[]).length)exMap[e[0]]=e;
     });
   }
-  addEx(a.ex);addEx(b.ex);
+  addEx(aEx);addEx(b.ex);
   var ex=order.map(function(k){return exMap[k];});
   var sa=histSets(a),sb=histSets(b);
   var finished=(a.status==="finished"&&sa>=sb)||(b.status==="finished"&&sb>=sa);
   var out={id:id,d:a.d||b.d,dateISO:a.dateISO||b.dateISO,sortAt:Math.max(a.sortAt||0,b.sortAt||0)||a.sortAt||b.sortAt,
     t:a.t||b.t,ex:ex,source:a.source||b.source||"app",status:finished?"finished":"in-progress"};
-  var ae=mergeAddedEx(a.addedEx,b.addedEx);
+  var ae=mergeAddedEx(
+    (a.addedEx||[]).filter(function(x){return !x||!x.name||!isRemovedAddedEx(mid,mt,x.name);}),
+    (b.addedEx||[]).filter(function(x){return !x||!x.name||!isRemovedAddedEx(mid,mt,x.name);}));
   if(ae.length)out.addedEx=ae;
   return out;
 }
@@ -406,7 +450,7 @@ function writeLocal(){
   try{
     var data={workouts:HISTORY,cardio:CARDIO_HISTORY,bodyWeights:BODY_WEIGHTS,phase:phaseState,
       inProgress:state.workout?workoutRecordFromState(state.workout.status||"in-progress"):null,
-      deletedWorkoutIds:deletedWorkoutIds,phaseDirtyLocal:phaseDirtyLocal};
+      deletedWorkoutIds:deletedWorkoutIds,removedAddedEx:removedAddedEx,phaseDirtyLocal:phaseDirtyLocal};
     localStorage.setItem(LOCAL_KEY,JSON.stringify(data));
     return true;
   }catch(e){return false;}
@@ -414,15 +458,58 @@ function writeLocal(){
 function mergeWorkoutLists(localList,fbList){
   /* Merge the copy on this phone with Firebase. Returns the merged list
      plus the local records Firebase still needs (new, or with more sets). */
-  var merged=fbList.slice(),toPush=[];
+  var merged=[],toPush=[];
+  /* A Firebase-only record can still hold an added exercise this phone
+     deliberately removed — the local copy was dropped because it had no
+     sets left once the exercise was gone. Drop the tombstoned exercise
+     from the cloud copy too (and, if nothing is left, drop the stale
+     record and queue its cloud doc for deletion) so a re-sync can never
+     resurrect it. Records with a matching local copy are merged below,
+     where mergeWorkoutRecords applies the same rule. */
+  fbList.forEach(function(fw){
+    if(!fw)return;
+    var hasLocal=false;
+    localList.forEach(function(lw){if(sameWorkout(fw,lw))hasLocal=true;});
+    if(!hasLocal){
+      var mid=fw.dateISO,mt=fw.t,hadRemoved=false,ex2=[],ae2=[];
+      (fw.ex||[]).forEach(function(e){
+        if(e&&e[0]&&isRemovedAddedEx(mid,mt,e[0])){hadRemoved=true;return;}
+        ex2.push(e);
+      });
+      (fw.addedEx||[]).forEach(function(a){
+        if(a&&a.name&&isRemovedAddedEx(mid,mt,a.name)){hadRemoved=true;return;}
+        ae2.push(a);
+      });
+      if(hadRemoved){
+        var clean=Object.assign({},fw,{ex:ex2});
+        if(ae2.length)clean.addedEx=ae2;else delete clean.addedEx;
+        if(histSets(clean)===0){
+          if(fw.id&&deletedWorkoutIds.indexOf(fw.id)<0)deletedWorkoutIds.push(fw.id);
+          return;
+        }
+        toPush.push(clean);
+        merged.push(clean);
+        return;
+      }
+    }
+    merged.push(fw);
+  });
   localList.forEach(function(lw){
     var idx=-1;
     merged.forEach(function(fw,i){if(idx<0&&sameWorkout(fw,lw))idx=i;});
     if(idx<0){merged.unshift(lw);toPush.push(lw);}
     else{
       var before=histSets(merged[idx]),wasFinished=merged[idx].status==="finished";
+      var fbRec=merged[idx];
       merged[idx]=mergeWorkoutRecords(merged[idx],lw);
       if(histSets(merged[idx])>before||(merged[idx].status==="finished"&&!wasFinished))toPush.push(merged[idx]);
+      else if(histSets(merged[idx])>0&&firebaseRecordHasRemovedAddedEx(fbRec))toPush.push(merged[idx]);
+      else if(histSets(merged[idx])===0&&firebaseRecordHasRemovedAddedEx(fbRec)){
+        /* The merged record is empty and the cloud copy only held the
+           removed exercise: drop the stale record and its cloud doc. */
+        if(fbRec.id&&deletedWorkoutIds.indexOf(fbRec.id)<0)deletedWorkoutIds.push(fbRec.id);
+        merged.splice(idx,1);
+      }
     }
   });
   sortNewestFirst(merged);
@@ -488,6 +575,7 @@ function syncLocalToFirebase(merged){
 (function(){
   var d=readLocal();
   if(d){
+    if(Array.isArray(d.removedAddedEx))removedAddedEx=d.removedAddedEx;
     if(Array.isArray(d.workouts)&&d.workouts.length)HISTORY=localWorkoutList(d);
     if(Array.isArray(d.cardio)&&d.cardio.length)CARDIO_HISTORY=d.cardio;
     if(Array.isArray(d.bodyWeights)&&d.bodyWeights.length)BODY_WEIGHTS=d.bodyWeights;
@@ -1732,6 +1820,7 @@ function addedExercisesFromRecord(w,exs){
     var inPlan=false;
     exs.forEach(function(ex){if(ex.name===a.name)inPlan=true;});
     if(inPlan)return;
+    if(isRemovedAddedEx(w.dateISO,w.t,a.name))return;
     var logged=[];
     (w.ex||[]).forEach(function(e){if(e[0]===a.name)logged=logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));});
     out.push({name:a.name,sets:a.sets||logged.length||3,reps:a.reps||10,note:"",logged:logged,added:true,muscle:a.muscle||muscleForExercise(a.name)});
@@ -1741,6 +1830,7 @@ function addedExercisesFromRecord(w,exs){
     exs.forEach(function(ex){if(ex.name===e[0])inPlan=true;});
     out.forEach(function(ex){if(ex.name===e[0])already=true;});
     if(inPlan||already)return;
+    if(isRemovedAddedEx(w.dateISO,w.t,e[0]))return;
     var last=e[1][e[1].length-1];
     out.push({name:e[0],sets:e[1].length,reps:last?last[1]:10,note:"",logged:e[1].map(function(s){return{w:s[0],r:s[1]};}),added:true,muscle:muscleForExercise(e[0])});
   });
@@ -1882,6 +1972,9 @@ function removeAddedExercise(i){
   if(!w||!w.exercises[i]||!w.exercises[i].added)return;
   var name=w.exercises[i].name;
   w.exercises.splice(i,1);
+  /* Tombstone: a later Firebase re-sync must not resurrect this exercise
+     (the merge is a union, so it would bring the stale cloud copy back). */
+  addRemovedAddedEx(w.dateISO,w.title,name);
   if(state.openEx===i)state.openEx=-1;
   else if(state.openEx>i)state.openEx--;
   state.removeConfirmEx=-1;
@@ -2070,15 +2163,20 @@ function bind(){
   if(areps)areps.addEventListener("input",function(){state.addEx.reps=areps.value;});
   var amus=document.getElementById("add-ex-muscle");
   if(amus)amus.addEventListener("change",function(){state.addEx.muscle=amus.value;});
-  Array.prototype.forEach.call(document.querySelectorAll("[data-addpick]"),function(b){
-    b.onclick=function(){
-      var name=b.getAttribute("data-addpick");
-      state.addEx.q=name;
-      var inp=document.getElementById("add-ex-q");
-      if(inp){inp.value=name;inp.focus();}
-      var r=document.getElementById("add-ex-results");
-      if(r)r.innerHTML=addExResultsHtml();
-    };
+  /* Suggestion taps use one delegated listener on the results container,
+     so taps keep working after the input handler re-renders the list
+     (per-button handlers were lost every time innerHTML was replaced). */
+  var ar=document.getElementById("add-ex-results");
+  if(ar)ar.addEventListener("click",function(ev){
+    var t=ev.target||null,b=null;
+    if(t&&t.closest)b=t.closest("[data-addpick]");
+    if(!b||!ar.contains(b))return;
+    var name=b.getAttribute("data-addpick");
+    state.addEx.q=name;
+    var inp=document.getElementById("add-ex-q");
+    if(inp){inp.value=name;inp.focus();}
+    var r=document.getElementById("add-ex-results");
+    if(r)r.innerHTML=addExResultsHtml();
   });
   var aeb=document.getElementById("add-ex-btn");
   if(aeb)aeb.onclick=function(){
@@ -2094,6 +2192,8 @@ function bind(){
       if(!muscle){toast("Pick a muscle group for this exercise");return;}
     }
     state.workout.exercises.push({name:name,sets:sets,reps:reps,note:"",logged:[],added:true,muscle:muscle});
+    /* Re-adding clears an earlier removal tombstone for this exercise. */
+    clearRemovedAddedEx(state.workout.dateISO,state.workout.title,name);
     state.openEx=state.workout.exercises.length-1;
     state.addEx={q:"",sets:3,reps:10,muscle:"Auto"};
     state.removeConfirmEx=-1;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";
