@@ -373,6 +373,104 @@ nav button:active{transform:scale(.97)}
 @media(max-width:380px){nav{left:10px;right:10px}nav .nav-emoji{font-size:21px}nav .nav-label{font-size:13px}}
 @media(max-width:340px){nav{gap:2px;padding:5px}nav button{height:58px;min-height:58px}nav .nav-label{font-size:12.5px}}
 @media (prefers-reduced-motion:reduce){nav button{transition:none}nav button:active,nav button[aria-current="page"] .nav-emoji{transform:none}}
+
+/* Final whole-app polish — same navy/blue/green palette, same order and
+   controls. CSS only: this brings the splash, header, toasts, status
+   lines, forms, history, plates, confirms and other leftovers up to the
+   Plan / Cardio / My Coach cards and floating tab bar. */
+html{background:var(--bg);-webkit-text-size-adjust:100%}
+body{min-height:100vh;background:radial-gradient(110% 440px at 100% 0,rgba(0,150,253,.16),transparent 62%),radial-gradient(80% 340px at 0 0,rgba(0,232,254,.16),transparent 60%),var(--bg);background-repeat:no-repeat}
+::selection{background:rgba(0,150,253,.45);color:#fff}
+button{-webkit-tap-highlight-color:transparent;transition:transform .14s ease,box-shadow .18s ease,background .18s ease,border-color .18s ease}
+button:active:not(:disabled){transform:scale(.98)}
+button:disabled{transform:none}
+.splash{gap:18px;padding:24px;background:radial-gradient(100% 58% at 50% 38%,rgba(0,150,253,.20),transparent 62%),radial-gradient(80% 40% at 100% 100%,rgba(0,232,254,.16),transparent 60%),var(--bg)}
+.splash img{width:140px;height:140px;border:1px solid rgba(0,196,253,.42);border-radius:38px;box-shadow:0 24px 58px rgba(0,0,0,.42),0 0 52px rgba(0,150,253,.35),inset 0 1px 0 rgba(255,255,255,.09)}
+.splash span{font-size:39px;line-height:1;color:var(--ink)}
+.splash p{padding:7px 14px;border:1px solid rgba(112,151,235,.24);border-radius:99px;background:rgba(5,11,24,.42);color:#D9E4FF;font-size:15px}
+.brand{gap:13px;padding:calc(16px + env(safe-area-inset-top,0px)) 16px 2px}
+.brand img{width:48px;height:48px;border:1px solid rgba(0,196,253,.42);border-radius:15px;box-shadow:0 10px 26px rgba(0,0,0,.28),0 0 22px rgba(0,150,253,.28)}
+.brand span{font-size:25px;line-height:1;color:var(--ink)}
+.toast{top:calc(10px + env(safe-area-inset-top,0px));left:12px;right:12px;z-index:40;max-width:536px;margin:0 auto;padding:15px 18px;border:1px solid rgba(255,255,255,.45);border-radius:19px;box-shadow:0 18px 42px rgba(0,0,0,.42),0 8px 24px rgba(0,150,253,.28);font-size:16px;line-height:1.35}
+.toast.show{animation:toast-in .22s ease both}
+@keyframes toast-in{from{opacity:0;transform:translateY(-8px) scale(.98)}to{opacity:1;transform:none}}
+.sync{display:flex;align-items:flex-start;gap:9px;width:fit-content;max-width:100%;padding:9px 13px;border:1px solid rgba(112,151,235,.24);border-radius:15px;background:rgba(5,11,24,.42);color:#C9D7F8;font-weight:600;line-height:1.4}
+.sync::before{content:"";width:8px;height:8px;margin-top:7px;border-radius:50%;background:var(--acc2);box-shadow:0 0 10px rgba(0,196,253,.55);flex:none}
+.sync.err{border-color:rgba(255,90,90,.6);background:rgba(255,77,109,.07);color:#FF8FA5}
+.sync.err::before{background:var(--hot);box-shadow:0 0 10px rgba(255,77,109,.07)}
+.plan-tab .btn,.cardio-tab .btn,.coach-tab .btn{box-shadow:0 8px 20px rgba(0,150,253,.20),inset 0 1px 0 rgba(255,255,255,.45)}
+.plan-tab .btn.ghost,.cardio-tab .btn.ghost,.coach-tab .btn.ghost,.plan-tab .btn.danger,.cardio-tab .btn.danger{box-shadow:inset 0 1px 0 rgba(255,255,255,.045)}
+.btn.fin{box-shadow:0 12px 30px rgba(0,150,253,.20),inset 0 0 0 2px var(--acc)}
+.chip{font-weight:700}
+.plan-tab .chip.sel,.chip.on{box-shadow:0 8px 18px rgba(0,150,253,.28),inset 0 1px 0 rgba(255,255,255,.45)}
+input,select,textarea{caret-color:var(--acc2)}
+input::placeholder,textarea::placeholder{color:var(--mute);opacity:.72}
+input[type="number"]{-moz-appearance:textfield;appearance:textfield}
+input[type="number"]::-webkit-outer-spin-button,input[type="number"]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+select,.plan-tab select,.cardio-tab select,.coach-tab select{-webkit-appearance:none;appearance:none;padding-right:44px;text-overflow:ellipsis;background-image:linear-gradient(45deg,transparent 50%,var(--acc2) 50%),linear-gradient(135deg,var(--acc2) 50%,transparent 50%);background-position:calc(100% - 22px) 50%,calc(100% - 15px) 50%;background-size:7px 7px,7px 7px;background-repeat:no-repeat}
+textarea{line-height:1.45}
+.stats b,.mb-count,.dbtn b,.pweek b,.lw-sets,.exrow .s,.excard .exhead .s,.hist-head .s,.pb-weight{font-variant-numeric:tabular-nums}
+.ghead .arr,.vehead .arr,.excard .exhead .arr{display:grid;place-items:center;width:34px;height:34px;border:1px solid rgba(0,196,253,.28);border-radius:50%;background:rgba(0,150,253,.10);color:var(--acc2);font-size:14px;flex:none}
+.plan-tab .workout-progress .row span{padding:5px 11px;border:1px solid rgba(112,151,235,.24);border-radius:99px;background:rgba(5,11,24,.38);color:#D9E4FF;font-weight:700}
+.plan-tab .keepawake .ka-state{background:rgba(174,192,228,.16);color:#C9D7F8}
+.plan-tab .excard>p:not(.tip):not(.small){margin:8px 0 14px;padding:14px 15px;border:1px solid rgba(112,151,235,.18);border-radius:17px;background:rgba(5,11,24,.36);color:#D9E4FF;line-height:1.5}
+/* A workout coach tip is a sentence, not a tiny uppercase card label. */
+.plan-tab .excard .tip{margin-top:10px!important;padding:13px 15px;border:1px solid rgba(0,196,253,.28);border-radius:17px;background:rgba(0,150,253,.10);color:#D9E4FF;font-size:15px;line-height:1.45;letter-spacing:0;text-transform:none}
+.plan-tab .imgs{gap:10px;margin-top:12px}
+.plan-tab .imgs img{box-shadow:0 10px 26px rgba(0,0,0,.28)}
+.plan-tab .sets li button,.x{display:grid;place-items:center;border:1px solid rgba(112,151,235,.20);border-radius:50%;background:rgba(174,192,228,.16);color:#C9D7F8;line-height:1}
+.plan-tab .log:has(.x){grid-template-columns:48px minmax(0,1fr) minmax(0,1fr) 48px!important;gap:9px}
+.x{width:48px;height:48px}
+.plates-viz{margin-top:12px;padding:14px;border:1px solid rgba(112,151,235,.18);border-radius:19px;background:rgba(5,11,24,.38)}
+.plates-viz .barbell{min-height:82px}
+.plates-viz .bb-lines{padding-top:10px;border-top:1px solid rgba(112,151,235,.15);color:#C9D7F8;line-height:1.5}
+.plan-tab .ws-toggle{min-height:54px;padding:12px 15px;border:1px solid rgba(112,151,235,.20);border-radius:16px;background:rgba(5,11,24,.36);color:#D9E4FF}
+#ws-body{padding:2px 2px 0}
+.plan-tab .addpick{padding:12px 10px;border-radius:14px}
+.plan-tab .addpick:active{background:rgba(0,150,253,.10)}
+.plan-tab .addpick span{padding:4px 9px;border:1px solid rgba(112,151,235,.18);border-radius:99px;background:rgba(5,11,24,.36);font-size:13px;font-weight:700}
+.plan-tab .veconfirm{padding:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.045)}
+.plan-tab .done-enc{color:var(--acc2)}
+.cardio-tab .hist b{font-size:17px}
+.cardio-tab .hist .mute{font-weight:700;color:#C9D7F8}
+.coach-tab h3{margin:24px 2px 11px;color:#D9E4FF;font-size:24px}
+.coach-tab .histd{margin-top:12px;padding:4px 16px 12px;border:1px solid rgba(112,151,235,.18);border-radius:19px;background:rgba(5,11,24,.32)}
+.coach-tab .histd .hist-head{flex-wrap:wrap;padding:14px 0 8px}
+.coach-tab .histd .hist-head .s{color:var(--acc2)}
+.coach-tab .histd .ex{padding:10px 0;border-color:rgba(112,151,235,.15)}
+.coach-tab .histd .ex span{line-height:1.5}
+.coach-tab .hist{padding:14px 2px}
+.coach-tab .phase-list li{padding:11px 2px;line-height:1.45}
+.coach-tab .progress-card>p.mute:not(.small){margin:16px 0 2px;padding:16px;border:1px solid rgba(112,151,235,.18);border-radius:17px;background:rgba(5,11,24,.36);line-height:1.5}
+.coach-tab .ask-card textarea{min-height:112px}
+.preview-wrap{margin-top:8px}
+.preview-wrap summary{min-height:52px;padding:8px 14px;border:1px solid rgba(112,151,235,.20);border-radius:15px;background:rgba(5,11,24,.36);color:var(--acc2);list-style-position:inside}
+.preview{margin-top:10px;padding:14px;border-color:rgba(112,151,235,.20);border-radius:17px;background:rgba(4,9,22,.78)}
+ol.steps{line-height:1.55}
+.push-remove{min-height:48px;border-radius:14px}
+.journal-action{min-height:38px}
+#rest .small{color:#C9D7F8;font-size:12px;font-weight:700;letter-spacing:.13em;text-transform:uppercase}
+#rest #rest-rt{min-width:58px;text-align:center;font-variant-numeric:tabular-nums}
+#rest.done{border-color:rgba(255,255,255,.45);box-shadow:0 18px 42px rgba(0,0,0,.42),0 8px 24px rgba(0,150,253,.35)}
+#rest.done .small{color:var(--accink)}
+#rest.done button{background:rgba(5,11,24,.28);color:var(--accink)}
+@media(max-width:380px){
+ .brand{padding-left:14px;padding-right:14px}.brand img{width:45px;height:45px}.brand span{font-size:23px}
+ .toast{left:10px;right:10px;padding:14px 16px}
+ .coach-tab .histd{padding-left:14px;padding-right:14px}
+ .plan-tab .log:has(.x){grid-template-columns:44px minmax(0,1fr) minmax(0,1fr) 48px!important;gap:7px}
+}
+@media(max-width:340px){
+ .cardio-tab .cardio-timer-row{flex-direction:column;align-items:stretch}
+ .cardio-tab .timer{text-align:center}
+ .cardio-tab .cardio-timer-row .btn{width:100%;min-width:0}
+ .splash img{width:124px;height:124px}.splash span{font-size:34px}
+}
+@media (prefers-reduced-motion:reduce){
+ button{transition:none}
+ button:active:not(:disabled){transform:none}
+ .toast.show{animation:none}
+}
 </style>
 </head>
 <body>
