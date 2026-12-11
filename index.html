@@ -54,6 +54,12 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .excard .exhead .t small{color:var(--mute);font-size:14px;margin-top:2px}
 .excard .exhead .s{font:700 23px "Barlow Condensed",sans-serif;color:var(--acc);white-space:nowrap}
 .excard .exhead .arr{color:var(--acc);font-size:16px;flex:none}
+.exhead-wrap{display:flex;align-items:center;gap:10px}
+.exhead-wrap .exhead{flex:1;min-width:0;width:auto}
+.exhead-wrap .chip{flex:none}
+.addpick{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 2px;border-top:1px solid var(--line);min-height:48px;color:var(--ink)}
+.addpick b{font-size:17px}
+.addpick span{color:var(--mute);font-size:15px;white-space:nowrap}
 .chip.sel{background:var(--grad);color:var(--accink);border-color:transparent}
 .ws-toggle{display:flex;align-items:center;gap:8px;width:100%;text-align:left;color:var(--mute);font-weight:700;padding:12px 2px 0;min-height:44px}
 .coach{position:relative;overflow:hidden;padding-top:20px}
@@ -277,7 +283,7 @@ HISTORY.forEach(function(w,i){
 });
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c,i){var dt=parseDateLabel(c[0]);return{id:"seed-cardio-"+dateISOOf(dt)+"-"+slugify(c[1]),d:c[0],dateISO:dateISOOf(dt),sortAt:dt.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};});
 var BODY_WEIGHTS=[{id:"seed-body-weight-2026-12-04",d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
-var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,keepAwake:false,
+var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,keepAwake:false,addEx:{q:"",sets:3,reps:10,muscle:"Auto"},removeConfirmEx:-1,
   bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:false,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
@@ -319,6 +325,19 @@ function sameWorkout(a,b){
   if(a.id&&b.id)return a.id===b.id;
   return !!(a.dateISO&&a.dateISO===b.dateISO&&a.t===b.t);
 }
+/* Added exercises recorded on a workout: union by name, keeping the
+   fuller (more sets) entry when both copies list the same one. */
+function mergeAddedEx(a,b){
+  var map={},order=[];
+  [a,b].forEach(function(list){
+    (list||[]).forEach(function(x){
+      if(!x||!x.name)return;
+      if(map[x.name]===undefined){map[x.name]=x;order.push(x.name);}
+      else if((x.sets||0)>(map[x.name].sets||0))map[x.name]=x;
+    });
+  });
+  return order.map(function(k){return map[k];});
+}
 function mergeWorkoutRecords(a,b){
   /* Same workout (same id, or same day + title). Combine per exercise,
      keeping the longer sets for each exercise, a real id if either has
@@ -335,8 +354,11 @@ function mergeWorkoutRecords(a,b){
   var ex=order.map(function(k){return exMap[k];});
   var sa=histSets(a),sb=histSets(b);
   var finished=(a.status==="finished"&&sa>=sb)||(b.status==="finished"&&sb>=sa);
-  return {id:id,d:a.d||b.d,dateISO:a.dateISO||b.dateISO,sortAt:Math.max(a.sortAt||0,b.sortAt||0)||a.sortAt||b.sortAt,
+  var out={id:id,d:a.d||b.d,dateISO:a.dateISO||b.dateISO,sortAt:Math.max(a.sortAt||0,b.sortAt||0)||a.sortAt||b.sortAt,
     t:a.t||b.t,ex:ex,source:a.source||b.source||"app",status:finished?"finished":"in-progress"};
+  var ae=mergeAddedEx(a.addedEx,b.addedEx);
+  if(ae.length)out.addedEx=ae;
+  return out;
 }
 function localWorkoutList(data){
   /* Local workouts plus the in-progress workout, deduped. */
@@ -805,9 +827,22 @@ function workoutHtml(){
       var imgs=FORM[ex.name]||[];
       var eq=equipFor(ex.name);
       h+='<section class="card excard">';
-      h+='<button class="exhead'+(isDone?" done":"")+'" data-ex="'+i+'" aria-expanded="true"><span class="n">'+(isDone?"✓":(i+1))+'</span>'+
+      var headHtml='<button class="exhead'+(isDone?" done":"")+'" data-ex="'+i+'" aria-expanded="true"><span class="n">'+(isDone?"✓":(i+1))+'</span>'+
       '<span class="t"><b>'+esc(ex.name)+"</b><small>"+ex.sets+" sets × "+ex.reps+" reps"+(ex.note?" · "+esc(ex.note):"")+"</small></span>"+
       '<span class="s">'+ex.logged.length+"/"+ex.sets+'</span><span class="arr">▲</span></button>';
+      if(ex.added){
+        /* Added exercises (not in the plan) can be taken back out, with a
+           Remove button beside the collapse arrow. */
+        h+='<div class="exhead-wrap">'+headHtml+'<button class="chip" type="button" data-remove-ex="'+i+'">Remove</button></div>';
+      }else{
+        h+=headHtml;
+      }
+      if(state.removeConfirmEx===i){
+        h+='<div class="veconfirm"><p>Remove this exercise?</p>'+
+        '<p class="small mute">'+esc(ex.name)+' · '+ex.logged.length+' set'+(ex.logged.length===1?"":"s")+' logged</p>'+
+        '<div style="display:flex;gap:10px"><button class="btn danger" style="flex:1;min-height:48px" data-remove-confirm="yes">Yes</button>'+
+        '<button class="btn ghost" style="flex:1;min-height:48px" data-remove-confirm="no">No</button></div></div>';
+      }
     } else {
       h+='<button class="exrow'+(isDone?" done":"")+'" data-ex="'+i+'"><span class="n">'+(isDone?"✓":(i+1))+'</span>'+
       '<span class="t"><b>'+esc(ex.name)+"</b><small>"+ex.sets+" sets × "+ex.reps+" reps"+(ex.note?" · "+esc(ex.note):"")+"</small></span>"+
@@ -861,6 +896,17 @@ function workoutHtml(){
       '</div></section>';
     }
   });
+  h+='<h3>Add an exercise</h3>'+
+  '<section class="card">'+
+  '<label>Exercise<input id="add-ex-q" type="text" autocomplete="off" placeholder="Type a name, like Bench or Pull" value="'+esc(state.addEx.q)+'" /></label>'+
+  '<div id="add-ex-results">'+addExResultsHtml()+'</div>'+
+  '<div class="log"><label>Sets<input id="add-ex-sets" type="number" inputmode="numeric" min="1" step="1" value="'+esc(state.addEx.sets)+'" /></label>'+
+  '<label>Reps<input id="add-ex-reps" type="number" inputmode="numeric" min="1" step="1" value="'+esc(state.addEx.reps)+'" /></label></div>'+
+  '<label style="margin-top:12px">Muscle group<select id="add-ex-muscle">'+
+  ["Auto","Chest","Back","Legs","Glutes","Shoulders","Biceps","Triceps","Abs"].map(function(m){return '<option'+(state.addEx.muscle===m?" selected":"")+'>'+m+'</option>';}).join("")+
+  '</select></label>'+
+  '<button class="btn wide" id="add-ex-btn" style="margin-top:14px">Add exercise</button>'+
+  '</section>';
   h+='<button class="btn fin" id="finish">Finish workout</button>';
   return h;
 }
@@ -900,7 +946,8 @@ function openViewing(w){
   if(state.workout){toast("Finish your current workout first");return;}
   state.viewing={id:w.id||null,d:w.d,dateISO:w.dateISO,sortAt:w.sortAt,t:w.t,
     ex:w.ex.map(function(e){return[e[0],e[1].map(function(s){return[s[0],s[1]];})];}),
-    source:w.source||"",status:w.status||"finished"};
+    source:w.source||"",status:w.status||"finished",
+    addedEx:(w.addedEx||[]).map(function(a){return{name:a.name,sets:a.sets,reps:a.reps,muscle:a.muscle};})};
   state.openVe={};state.veConfirm=null;
   state.tab="plan";render();window.scrollTo(0,0);
 }
@@ -948,17 +995,20 @@ function resumeWorkout(w){
       exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,logged:[]});
     });});
     exs.forEach(function(ex){w.ex.forEach(function(e){
-      if(e[0]===ex.name)ex.logged=e[1].map(function(s){return{w:s[0],r:s[1]};});
+      if(e[0]===ex.name)ex.logged=ex.logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));
     });});
+    exs=exs.concat(addedExercisesFromRecord(w,exs));
   }else{
     w.ex.forEach(function(e){
-      var last=e[1][e[1].length-1];
-      exs.push({name:e[0],sets:e[1].length,reps:last?last[1]:10,note:"",logged:e[1].map(function(s){return{w:s[0],r:s[1]};})});
+      var last=e[1][e[1].length-1],added=null;
+      (w.addedEx||[]).forEach(function(a){if(a.name===e[0])added=a;});
+      exs.push({name:e[0],sets:added?added.sets:e[1].length,reps:added?added.reps:(last?last[1]:10),note:"",logged:e[1].map(function(s){return{w:s[0],r:s[1]};}),
+        added:!!added,muscle:added?added.muscle:muscleForExercise(e[0])});
     });
   }
   state.viewing=null;
   state.workout={id:w.id||null,title:w.t,dateISO:w.dateISO,sortAt:w.sortAt||new Date().getTime(),exercises:exs};
-  state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
+  state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";state.removeConfirmEx=-1;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
   toast("Picked up where you left off — your sets are saved");
   return true;
 }
@@ -972,6 +1022,7 @@ function saveViewing(){
   var record={id:v.id||null,d:v.d,dateISO:v.dateISO,sortAt:v.sortAt,t:v.t,
     ex:v.ex.map(function(e){return[e[0],e[1].map(function(s){return[Number(s[0])||0,Number(s[1])||0];})];}),
     source:v.source||"app",status:v.status||"finished"};
+  if(v.addedEx&&v.addedEx.length)record.addedEx=v.addedEx.map(function(a){return{name:a.name,sets:a.sets,reps:a.reps,muscle:a.muscle};});
   if(!record.id)record.id="seed-workout-"+record.dateISO+"-"+slugify(record.t);
   function run(){
     var found=false;
@@ -1605,6 +1656,96 @@ function planExFor(name){
   [WEEK,WEEK2].forEach(function(week){week.forEach(function(day){day.groups.forEach(function(g){g.exercises.forEach(function(ex){if(!found&&ex.name===cn)found={name:ex.name,sets:ex.sets,reps:ex.reps,muscle:g.muscle};});});});});
   return found;
 }
+/* "Add an exercise" catalog: every exercise in the plan (WEEK + WEEK2),
+   plus the short names his old app listed separately (e.g. "Hip Thrust"),
+   plus two of his old app's extras that are not in this plan
+   (Hyperextension, Hanging Leg Raise). The plan itself is untouched —
+   this list is only the search source for adding an exercise mid-workout. */
+var ADD_EXTRAS=[{name:"Hyperextension",muscle:"Back"},{name:"Hanging Leg Raise",muscle:"Abs"}];
+function addExerciseCatalog(){
+  var seen={},out=[];
+  [WEEK,WEEK2].forEach(function(week){week.forEach(function(day){day.groups.forEach(function(g){g.exercises.forEach(function(ex){
+    var cn=canonName(ex.name);
+    if(!seen[cn]){seen[cn]=true;out.push({name:cn,muscle:g.muscle});}
+  });});});});
+  Object.keys(NAME_ALIASES).forEach(function(alias){
+    if(!seen[alias]){seen[alias]=true;out.push({name:alias,muscle:muscleForExercise(canonName(alias))||"Abs"});}
+  });
+  ADD_EXTRAS.forEach(function(x){
+    if(!seen[x.name]){seen[x.name]=true;out.push({name:x.name,muscle:x.muscle});}
+  });
+  out.sort(function(a,b){return a.name<b.name?-1:(a.name>b.name?1:0);});
+  return out;
+}
+/* "Auto" muscle group for a typed name: exact catalog match first, then
+   a name that contains what he typed, then the plan lookup. Returns null
+   when nothing matches (a custom name) — then he picks the group. */
+function resolveAddMuscle(name){
+  var cat=addExerciseCatalog(),n=canonName(name).toLowerCase(),found=null;
+  cat.forEach(function(c){if(!found&&canonName(c.name).toLowerCase()===n)found=c;});
+  if(!found)cat.forEach(function(c){if(!found&&canonName(c.name).toLowerCase().indexOf(n)>=0)found=c;});
+  if(found)return found.muscle;
+  return muscleForExercise(name);
+}
+function addExResultsHtml(){
+  var qRaw=(state.addEx.q||"").trim(), q=qRaw.toLowerCase();
+  if(!q)return "";
+  /* A full exercise name is already chosen — no need to list it. */
+  var exact=false;
+  addExerciseCatalog().forEach(function(c){
+    if(c.name.toLowerCase()===q||canonName(c.name).toLowerCase()===q)exact=true;
+  });
+  if(exact)return "";
+  /* Rank matches so the ones he is most likely after come first: names
+     that start with what he typed, then names with a word that starts
+     with it (e.g. "Barbell Hip Thrust" for "H"), then other substring
+     matches. Alphabetical inside each group. A plain substring sort
+     buries "Hack Squat" at #10 for "H" ("Bench Press", "Push-Up" and
+     friends all contain an h) — his old app showed it first. */
+  function addExRank(name){
+    var n=name.toLowerCase();
+    if(n.indexOf(q)===0)return 0;
+    var words=n.split(/[^a-z0-9]+/);
+    for(var i=0;i<words.length;i++){if(words[i].indexOf(q)===0)return 1;}
+    return 2;
+  }
+  var matches=addExerciseCatalog().filter(function(c){return c.name.toLowerCase().indexOf(q)>=0;});
+  matches.sort(function(a,b){
+    var ra=addExRank(a.name),rb=addExRank(b.name);
+    if(ra!==rb)return ra-rb;
+    return a.name<b.name?-1:(a.name>b.name?1:0);
+  });
+  matches=matches.slice(0,8);
+  if(!matches.length)return '<p class="small mute" style="margin:8px 0 0">No match in the catalog — you can still add it by name. Pick a muscle group below.</p>';
+  return '<div>'+matches.map(function(c){
+    return '<button class="addpick" type="button" data-addpick="'+esc(c.name)+'"><b>'+esc(c.name)+'</b><span>'+esc(c.muscle)+'</span></button>';
+  }).join("")+'</div>';
+}
+/* Added exercises (not in the plan) from a saved record: rebuild them so
+   a resumed or re-started workout keeps them, with their recorded
+   sets/reps/muscle. Plan exercises are never duplicated here. A logged
+   exercise that is neither in the plan nor in addedEx (a record saved
+   before addedEx existed) is rebuilt from its logged sets as a fallback. */
+function addedExercisesFromRecord(w,exs){
+  var out=[];
+  (w.addedEx||[]).forEach(function(a){
+    var inPlan=false;
+    exs.forEach(function(ex){if(ex.name===a.name)inPlan=true;});
+    if(inPlan)return;
+    var logged=[];
+    (w.ex||[]).forEach(function(e){if(e[0]===a.name)logged=logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));});
+    out.push({name:a.name,sets:a.sets||logged.length||3,reps:a.reps||10,note:"",logged:logged,added:true,muscle:a.muscle||muscleForExercise(a.name)});
+  });
+  (w.ex||[]).forEach(function(e){
+    var inPlan=false,already=false;
+    exs.forEach(function(ex){if(ex.name===e[0])inPlan=true;});
+    out.forEach(function(ex){if(ex.name===e[0])already=true;});
+    if(inPlan||already)return;
+    var last=e[1][e[1].length-1];
+    out.push({name:e[0],sets:e[1].length,reps:last?last[1]:10,note:"",logged:e[1].map(function(s){return{w:s[0],r:s[1]};}),added:true,muscle:muscleForExercise(e[0])});
+  });
+  return out;
+}
 function daysSinceISO(iso){
   var p=String(iso||"").split("-");
   if(p.length!==3)return null;
@@ -1627,8 +1768,12 @@ function muscleBalanceData(){
     if(w.status!=="finished")return;
     if(!w.dateISO||w.dateISO<cutoff)return;
     w.ex.forEach(function(e){
-      var mus=muscleForExercise(e[0]);
-      if(!mus)return;
+      /* Added exercises carry their muscle group on the record; plan
+         exercises resolve by name. Abs is not a Muscle balance row. */
+      var mus=null;
+      (w.addedEx||[]).forEach(function(a){if(a.name===e[0])mus=a.muscle;});
+      if(!mus)mus=muscleForExercise(e[0]);
+      if(!mus||MB_GROUPS.indexOf(mus)<0)return;
       counts[mus]+=e[1].length;
       if(last[mus]===null||w.dateISO>last[mus])last[mus]=w.dateISO;
     });
@@ -1727,6 +1872,40 @@ function updateWsTotal(){
   if(t&&eq.equip==="dumbbells")t.textContent=wsTotalText(Number(inp?inp.value:0)||0,eq.count||2);
   updatePlates();
 }
+/* Remove an added exercise from the current workout. Its sets are also
+   taken out of the saved in-progress record first, so the record merge
+   (which keeps the longer sets per exercise) cannot bring them back. If
+   another exercise shares the name (a duplicate), only the last matching
+   entry is removed — the added one, which was appended. */
+function removeAddedExercise(i){
+  var w=state.workout;
+  if(!w||!w.exercises[i]||!w.exercises[i].added)return;
+  var name=w.exercises[i].name;
+  w.exercises.splice(i,1);
+  if(state.openEx===i)state.openEx=-1;
+  else if(state.openEx>i)state.openEx--;
+  state.removeConfirmEx=-1;
+  HISTORY.forEach(function(rec){
+    if(rec.status!=="in-progress")return;
+    if(w.id&&rec.id!==w.id)return;
+    if(!w.id&&!(rec.dateISO===w.dateISO&&rec.t===w.title))return;
+    var idx=-1;
+    rec.ex.forEach(function(e,j){if(e[0]===name)idx=j;});
+    if(idx>=0)rec.ex.splice(idx,1);
+    if(rec.addedEx){
+      var ai=-1;
+      rec.addedEx.forEach(function(a,j){if(a.name===name)ai=j;});
+      if(ai>=0)rec.addedEx.splice(ai,1);
+      if(!rec.addedEx.length)delete rec.addedEx;
+    }
+  });
+  render();
+  writeLocal();
+  queueWorkoutSave("in-progress").then(function(){toast("Exercise removed");}).catch(function(err){
+    state.sync=localAvailable?"local":"error";console.error("Lift Log remove-exercise save failed",err);
+    toast("Exercise removed — saved on this phone.");
+  });
+}
 function bind(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-day]"),function(b){
     b.onclick=function(){
@@ -1751,11 +1930,14 @@ function bind(){
     });});
     var now=new Date(),iso=dateISOOf(now),prior=null;
     HISTORY.forEach(function(w){if(!prior&&w.status==="in-progress"&&w.t===plan.title&&w.dateISO===iso)prior=w;});
-    if(prior)exs.forEach(function(ex){prior.ex.forEach(function(e){
-      if(e[0]===ex.name)ex.logged=e[1].map(function(s){return{w:s[0],r:s[1]};});
-    });});
+    if(prior){
+      exs.forEach(function(ex){prior.ex.forEach(function(e){
+        if(e[0]===ex.name)ex.logged=ex.logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));
+      });});
+      exs=exs.concat(addedExercisesFromRecord(prior,exs));
+    }
     state.workout={id:prior?prior.id:null,title:plan.title,dateISO:iso,sortAt:prior?prior.sortAt:now.getTime(),exercises:exs};
-    state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
+    state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";state.removeConfirmEx=-1;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
     if(prior)toast("Picked up where you left off — your sets are saved");
   };
   var rw=document.getElementById("resume");
@@ -1871,7 +2053,74 @@ function bind(){
     };
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-ex]"),function(b){
-    b.onclick=function(){var i=Number(b.getAttribute("data-ex"));state.openEx=state.openEx===i?-1:i;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";render();};
+    b.onclick=function(){var i=Number(b.getAttribute("data-ex"));state.openEx=state.openEx===i?-1:i;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";state.removeConfirmEx=-1;render();};
+  });
+  /* "Add an exercise": search the catalog as he types (results update
+     live, no full re-render, so the box keeps focus), tap a match to
+     fill the box, and add the exercise to this workout only. */
+  var aq=document.getElementById("add-ex-q");
+  if(aq)aq.addEventListener("input",function(){
+    state.addEx.q=aq.value;
+    var r=document.getElementById("add-ex-results");
+    if(r)r.innerHTML=addExResultsHtml();
+  });
+  var asets=document.getElementById("add-ex-sets");
+  if(asets)asets.addEventListener("input",function(){state.addEx.sets=asets.value;});
+  var areps=document.getElementById("add-ex-reps");
+  if(areps)areps.addEventListener("input",function(){state.addEx.reps=areps.value;});
+  var amus=document.getElementById("add-ex-muscle");
+  if(amus)amus.addEventListener("change",function(){state.addEx.muscle=amus.value;});
+  Array.prototype.forEach.call(document.querySelectorAll("[data-addpick]"),function(b){
+    b.onclick=function(){
+      var name=b.getAttribute("data-addpick");
+      state.addEx.q=name;
+      var inp=document.getElementById("add-ex-q");
+      if(inp){inp.value=name;inp.focus();}
+      var r=document.getElementById("add-ex-results");
+      if(r)r.innerHTML=addExResultsHtml();
+    };
+  });
+  var aeb=document.getElementById("add-ex-btn");
+  if(aeb)aeb.onclick=function(){
+    if(!state.workout)return;
+    var qEl=document.getElementById("add-ex-q");
+    var name=(qEl?qEl.value:state.addEx.q||"").trim();
+    if(!name){toast("Type an exercise name first");return;}
+    var sets=Math.max(1,Math.min(20,parseInt(state.addEx.sets,10)||3));
+    var reps=Math.max(1,Math.min(100,parseInt(state.addEx.reps,10)||10));
+    var muscle=state.addEx.muscle;
+    if(muscle==="Auto"){
+      muscle=resolveAddMuscle(name);
+      if(!muscle){toast("Pick a muscle group for this exercise");return;}
+    }
+    state.workout.exercises.push({name:name,sets:sets,reps:reps,note:"",logged:[],added:true,muscle:muscle});
+    state.openEx=state.workout.exercises.length-1;
+    state.addEx={q:"",sets:3,reps:10,muscle:"Auto"};
+    state.removeConfirmEx=-1;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";
+    render();
+    writeLocal();
+    queueWorkoutSave("in-progress").then(function(){toast("Added "+name);}).catch(function(err){
+      state.sync=localAvailable?"local":"error";console.error("Lift Log add-exercise save failed",err);
+      toast("Added "+name+" — saved on this phone.");
+    });
+  };
+  /* Remove an added exercise: no confirm when it has no logged sets;
+     with logged sets, ask first (same Yes/No pattern as deleting a set). */
+  Array.prototype.forEach.call(document.querySelectorAll("[data-remove-ex]"),function(b){
+    b.onclick=function(){
+      var i=Number(b.getAttribute("data-remove-ex"));
+      var ex=state.workout&&state.workout.exercises[i];
+      if(!ex||!ex.added)return;
+      if(ex.logged.length){state.removeConfirmEx=i;render();return;}
+      removeAddedExercise(i);
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-remove-confirm]"),function(b){
+    b.onclick=function(){
+      if(b.getAttribute("data-remove-confirm")==="no"){state.removeConfirmEx=-1;render();return;}
+      var i=state.removeConfirmEx;state.removeConfirmEx=-1;
+      if(i>=0)removeAddedExercise(i);
+    };
   });
   var fb=document.getElementById("form-btn");
   if(fb)fb.onclick=function(){state.showForm=!state.showForm;render();};
@@ -2133,6 +2382,9 @@ function workoutDocData(record){
     exercises:record.ex.map(function(ex){
       return {name:ex[0],sets:ex[1].map(function(set){return{weight:Number(set[0])||0,reps:Number(set[1])||0};})};
     }),
+    addedExercises:(record.addedEx||[]).map(function(a){
+      return {name:String(a.name||""),sets:Number(a.sets)||0,reps:Number(a.reps)||0,muscle:String(a.muscle||"")};
+    }),
     setCount:histSets(record),
     sortAt:Number(record.sortAt)||parseDateLabel(record.d).getTime(),
     source:record.source||"app",
@@ -2169,7 +2421,10 @@ function bodyWeightDocData(record){
 function docToWorkout(doc){
   var data=doc.data()||{};
   var exercises=Array.isArray(data.exercises)?data.exercises:[];
-  return {
+  var addedEx=Array.isArray(data.addedExercises)?data.addedExercises.map(function(a){
+    return {name:String(a.name||""),sets:Number(a.sets)||0,reps:Number(a.reps)||0,muscle:String(a.muscle||"")};
+  }).filter(function(a){return a.name;}):[];
+  var rec={
     id:doc.id,
     d:String(data.dateLabel||""),
     dateISO:String(data.dateISO||""),
@@ -2182,6 +2437,8 @@ function docToWorkout(doc){
     source:String(data.source||""),
     status:String(data.status||"finished")
   };
+  if(addedEx.length)rec.addedEx=addedEx;
+  return rec;
 }
 function docToCardio(doc){
   var data=doc.data()||{};
@@ -2415,13 +2672,16 @@ function deleteWorkoutRecord(id){
    finished. Saves are queued so quick sets cannot create duplicates. */
 var workoutSaveChain=Promise.resolve();
 function workoutRecordFromState(status){
-  var w=state.workout,exercises=[],now=new Date();
+  var w=state.workout,exercises=[],added=[],now=new Date();
   w.exercises.forEach(function(ex){
+    if(ex.added)added.push({name:ex.name,sets:ex.sets,reps:ex.reps,muscle:ex.muscle||null});
     if(ex.logged.length)exercises.push([ex.name,ex.logged.map(function(s){return[Number(s.w)||0,Number(s.r)||0];})]);
   });
-  return {id:w.id||null,d:dateLabelOf(new Date(w.sortAt||now.getTime()),true),
+  var rec={id:w.id||null,d:dateLabelOf(new Date(w.sortAt||now.getTime()),true),
     dateISO:w.dateISO||dateISOOf(now),sortAt:w.sortAt||now.getTime(),
     t:w.title,ex:exercises,source:"app",status:status};
+  if(added.length)rec.addedEx=added;
+  return rec;
 }
 function queueWorkoutSave(status){
   var record=workoutRecordFromState(status);
@@ -2456,6 +2716,14 @@ function queueWorkoutSave(status){
             if(!mine)record.ex.push(pe);
             else if(pe[1].length>mine[1].length)mine[1]=pe[1];
           });
+          if(prior.addedEx&&prior.addedEx.length){
+            record.addedEx=record.addedEx||[];
+            prior.addedEx.forEach(function(a){
+              var exists=false;
+              record.addedEx.forEach(function(x){if(x.name===a.name)exists=true;});
+              if(!exists)record.addedEx.push({name:a.name,sets:a.sets,reps:a.reps,muscle:a.muscle});
+            });
+          }
         }
       }
       return saveWorkoutRecord(record);
@@ -2484,8 +2752,9 @@ function adoptInProgressIntoState(){
   });
   if(!prior)return false;
   state.workout.exercises.forEach(function(ex){prior.ex.forEach(function(e){
-    if(e[0]===ex.name)ex.logged=e[1].map(function(s){return{w:s[0],r:s[1]};});
+    if(e[0]===ex.name)ex.logged=ex.logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));
   });});
+  state.workout.exercises=state.workout.exercises.concat(addedExercisesFromRecord(prior,state.workout.exercises));
   state.workout.id=prior.id;state.workout.sortAt=prior.sortAt||state.workout.sortAt;
   return true;
 }
