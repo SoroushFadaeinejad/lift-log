@@ -473,6 +473,15 @@ ol.steps{line-height:1.55}
 @media(display-mode:standalone) and (max-width:600px){
  .brand{padding-top:calc(max(env(safe-area-inset-top,0px),50px) + 14px)}
 }
+.feedback-card{border-left:4px solid var(--ok)}
+.feedback-list{list-style:none;margin:10px 0 0;padding:0}
+.feedback-list li{padding:9px 0;border-top:1px solid var(--line);line-height:1.5}
+.feedback-list li b{color:var(--acc2)}
+.rest-line{margin:8px 0 0}
+.rest-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.rest-row b{flex:1;min-width:0}
+.rest-row .rest-time{font:700 21px "Barlow Condensed",sans-serif;color:var(--acc);min-width:48px;text-align:center;font-variant-numeric:tabular-nums}
+.rest-row button{min-height:44px;min-width:56px;padding:6px 12px}
 @media (prefers-reduced-motion:reduce){
  button{transition:none}
  button:active:not(:disabled){transform:none}
@@ -572,7 +581,7 @@ HISTORY.forEach(function(w,i){
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c,i){var dt=parseDateLabel(c[0]);return{id:"seed-cardio-"+dateISOOf(dt)+"-"+slugify(c[1]),d:c[0],dateISO:dateISOOf(dt),sortAt:dt.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};});
 var BODY_WEIGHTS=[{id:"seed-body-weight-2026-12-04",d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
 var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,keepAwake:false,addEx:{q:"",sets:3,reps:10,muscle:"Auto"},removeConfirmEx:-1,
-  bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:false,earnedOpen:false,sync:"connecting"};
+  bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:false,earnedOpen:false,restOpen:false,justFinished:null,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
    "Use this phase". phaseState persists in Firestore meta/state and falls
@@ -580,13 +589,46 @@ var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx
 var PHASE_LEN_WEEKS=8, PHASE_SUGGEST_AFTER_WEEKS=6;
 var phaseState={number:1,startISO:"2026-11-30",snoozedUntilISO:null};
 var restTimer=null,cardioTimer=null;
-/* Rest timer (auto-start, per-exercise). restFor: saved per-exercise
-   override, else 150s when target reps are 8 or fewer (heavy), else 90s.
+/* Rest timer (auto-start). restFor: saved per-exercise override, else
+   the muscle group time (see REST_DEFAULTS below), else 90s.
    Overrides persist in localStorage under "liftlog-restBy". The fixed
    #rest bar lives outside #app, so it keeps counting across tabs. */
 var restBy={},restEnd=0,restPaused=null,restEx="",pushExName="",restTotal=0,restFired=false;
 try{restBy=JSON.parse(localStorage.getItem("liftlog-restBy")||"{}")||{};}catch(e){restBy={};}
 function saveRestBy(){try{localStorage.setItem("liftlog-restBy",JSON.stringify(restBy));}catch(e){}}
+/* Rest by muscle group. Big muscles need more rest than arms, so each
+   group has its own time instead of one time for the whole workout.
+   Calves get their own short time even though they sit in Legs in the
+   plan. Soroush can change any group in My Coach > Rest by muscle
+   (saved on this phone, same as the per-exercise times). Order is
+   simple: a saved per-exercise time (set with -15/+15 on the timer)
+   wins, then the muscle group time. No hidden heavy/compound bonus,
+   so the list he sees is the time he gets. */
+var REST_GROUPS=["Chest","Back","Legs","Glutes","Shoulders","Biceps","Triceps","Calves","Abs"];
+var REST_DEFAULTS={Chest:120,Back:120,Legs:150,Glutes:150,Shoulders:90,Biceps:75,Triceps:75,Calves:60,Abs:60};
+var restMuscle={};
+try{restMuscle=JSON.parse(localStorage.getItem("liftlog-restMuscle")||"{}")||{};}catch(e){restMuscle={};}
+function saveRestMuscle(){try{localStorage.setItem("liftlog-restMuscle",JSON.stringify(restMuscle));}catch(e){}}
+function restGroupSecs(g){
+  var v=Number(restMuscle[g]);
+  return (v>=30&&v<=300)?v:(REST_DEFAULTS[g]||90);
+}
+function muscleForRest(ex){
+  if(!ex||!ex.name)return null;
+  if(/calf/i.test(ex.name))return "Calves";
+  if(ex.muscle&&REST_GROUPS.indexOf(ex.muscle)>=0)return ex.muscle;
+  var mus=muscleForExercise(ex.name);
+  if(mus&&REST_GROUPS.indexOf(mus)>=0)return mus;
+  var cn=canonName(ex.name),found=null;
+  if(typeof COMMON_EXERCISES!=="undefined")COMMON_EXERCISES.forEach(function(c){if(!found&&c[0]===cn)found=c[1];});
+  if(!found&&typeof ADD_EXTRAS!=="undefined")ADD_EXTRAS.forEach(function(c){if(!found&&c.name===cn)found=c.muscle;});
+  return (found&&REST_GROUPS.indexOf(found)>=0)?found:null;
+}
+function restLabelFor(ex){
+  if(ex&&restBy[ex.name]!==undefined)return "Rest "+fmtT(restBy[ex.name])+" · your time for this exercise";
+  var g=muscleForRest(ex);
+  return g?("Rest "+fmtT(restGroupSecs(g))+" · "+g):("Rest "+fmtT(90));
+}
 /* Weight setup (per-exercise). Equipment + dumbbell count, remembered per
    exercise across workouts, reload, and resume. Persists in localStorage
    under "liftlog-equipBy", same pattern as the rest-timer overrides. */
@@ -874,7 +916,11 @@ function syncLocalToFirebase(merged){
   }
   writeLocal();
 })();
-function restFor(ex){return ex&&restBy[ex.name]!==undefined?restBy[ex.name]:(ex&&ex.reps<=8?150:90);}
+function restFor(ex){
+  if(ex&&restBy[ex.name]!==undefined)return restBy[ex.name];
+  var g=muscleForRest(ex);
+  return g?restGroupSecs(g):90;
+}
 function restRemainingSec(){
   if(restPaused!==null)return Math.ceil(restPaused/1000);
   if(!restEnd)return 0;
@@ -1189,7 +1235,7 @@ function renderNav(){
     return '<button data-tab="'+t[0]+'"'+(state.tab===t[0]?' aria-current="page"':'')+'><span class="nav-emoji" aria-hidden="true">'+t[1]+'</span><span class="nav-label">'+t[2]+"</span></button>";
   }).join("");
   Array.prototype.forEach.call(document.querySelectorAll("#nav button"),function(b){
-    b.onclick=function(){state.tab=b.getAttribute("data-tab");if(state.tab==="coach"){state.journalOpen=false;state.earnedOpen=false;}state.viewing=null;render();window.scrollTo(0,0);};
+    b.onclick=function(){state.justFinished=null;state.tab=b.getAttribute("data-tab");if(state.tab==="coach"){state.journalOpen=false;state.earnedOpen=false;}state.viewing=null;render();window.scrollTo(0,0);};
   });
 }
 function render(){
@@ -1389,6 +1435,7 @@ function workoutHtml(){
     }
     if(state.openEx===i){
       if(CUES[ex.name])h+='<p style="margin-top:0">'+esc(CUES[ex.name])+"</p>";
+      h+='<p class="small mute rest-line">'+esc(restLabelFor(ex))+"</p>";
       if(imgs.length){
         h+='<button class="chip" id="form-btn">'+(state.showForm?"Hide form":"Show form")+"</button>";
         if(state.showForm)h+='<div class="imgs">'+imgs.map(function(f){return '<img src="'+FORM_IMG[f]+'" alt="'+esc(ex.name)+' form" loading="lazy" />';}).join("")+"</div>";
@@ -1454,7 +1501,7 @@ function workoutHtml(){
 }
 function cardioHtml(){
   var ct=cardioToday();
-  var h='<header class="tab-hero"><h1>Cardio <span class="emo">❤️</span></h1><p class="sub">Good for your heart. Easy does it.</p>'+(watchSyncReady?'<p class="small mute">Apple Watch connected. Gym cardio comes here automatically.</p>':"")+noticeHtml()+"</header>"+
+  var h='<header class="tab-hero"><h1>Cardio <span class="emo">❤️</span></h1><p class="sub">Good for your heart. Easy does it.</p>'+(watchSyncReady?'<p class="small mute">Apple Watch connected. Gym cardio comes here automatically.</p>':"")+noticeHtml()+"</header>"+feedbackHtml(justFinishedWorkout())+
   '<section class="card coach"><p class="tip">Today</p><p class="say">'+esc(ct.type)+"</p>"+
   '<p class="mute">'+ct.minutes+" min · "+ct.intensity+". "+esc(ct.detail)+"</p>"+
   '<div class="row cardio-timer-row"><span class="timer" id="cardio-t">'+fmtT(state.cardioSec)+'</span>'+
@@ -1533,7 +1580,7 @@ function exercisesFromWorkoutRecord(w){
   var plan=planForWorkout(w),exs=[];
   if(plan){
     plan.groups.forEach(function(g){g.exercises.forEach(function(ex){
-      exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,logged:[]});
+      exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,main:!!ex.main,muscle:g.muscle,logged:[]});
     });});
     exs.forEach(function(ex){(w.ex||[]).forEach(function(e){
       if(e[0]===ex.name)ex.logged=ex.logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));
@@ -1578,7 +1625,7 @@ function saveSpot(){
       openEx:state.openEx,openExName:ex?ex.name:"",
       openGroups:state.openGroups||{},openVe:state.openVe||{},
       showForm:!!state.showForm,wsOpen:!!state.wsOpen,showPlates:!!state.showPlates,
-      journalOpen:!!state.journalOpen,earnedOpen:!!state.earnedOpen,
+      journalOpen:!!state.journalOpen,earnedOpen:!!state.earnedOpen,restOpen:!!state.restOpen,
       phasePreview:!!state.phasePreview,cardioSec:state.cardioSec||0,
       rest:{end:restEnd||0,paused:restPaused,ex:restEx||"",pushEx:pushExName||"",total:restTotal||0},
       scroll:spotScroll!==null?spotScroll:(window.scrollY||document.documentElement.scrollTop||0)
@@ -1606,7 +1653,7 @@ function applySpot(spot,finalTry){
   if(typeof spot.selected==="number"&&spot.selected>=0&&spot.selected<=6)state.selected=spot.selected;
   state.openGroups=spot.openGroups&&typeof spot.openGroups==="object"?spot.openGroups:{};
   state.openVe=spot.openVe&&typeof spot.openVe==="object"?spot.openVe:{};
-  state.journalOpen=!!spot.journalOpen;state.earnedOpen=!!spot.earnedOpen;
+  state.journalOpen=!!spot.journalOpen;state.earnedOpen=!!spot.earnedOpen;state.restOpen=!!spot.restOpen;
   state.phasePreview=!!spot.phasePreview;
   state.cardioSec=Number(spot.cardioSec)||0;state.cardioRunning=false;
   state.workout=null;state.viewing=null;
@@ -2679,6 +2726,190 @@ function progressHtml(){
   }
   return h+'</section>';
 }
+
+/* Trainer feedback after a workout. Rule-based, from Soroush's real
+   numbers only: sets done vs the plan, the best win vs last time (or
+   the +5 lb he earned: 12 or more reps on every weighted set, with
+   all the planned sets done), anything left out or short, cardio that
+   day, one next-time focus, and recovery. It is worked out fresh from
+   the saved record every time it is shown, so editing a workout fixes
+   the feedback too, and nothing is stored. No prior numbers means no
+   invented best. In the app only — no notification. */
+function fbTopSet(sets){
+  var b=null;
+  (sets||[]).forEach(function(s){
+    var w=Number(s[0])||0,r=Number(s[1])||0;
+    if(!b||w>b[0]||(w===b[0]&&r>b[1]))b=[w,r];
+  });
+  return b;
+}
+function fbReps(sets){var n=0;(sets||[]).forEach(function(s){n+=Number(s[1])||0;});return n;}
+function fbPriorSessions(w,name){
+  var cn=canonName(name),out=[];
+  HISTORY.forEach(function(x){
+    if(x===w||x.status!=="finished")return;
+    if(w.id&&x.id===w.id)return;
+    if(w.dateISO&&x.dateISO){if(!(x.dateISO<w.dateISO))return;}
+    else if(!((Number(x.sortAt)||0)<(Number(w.sortAt)||0)))return;
+    var sets=null;
+    (x.ex||[]).forEach(function(e){if(!sets&&canonName(e[0])===cn&&e[1].length)sets=e[1];});
+    if(sets)out.push({dateISO:x.dateISO||"",sortAt:Number(x.sortAt)||0,source:x.source||"",sets:sets});
+  });
+  out.sort(function(a,b){
+    if(a.dateISO!==b.dateISO)return a.dateISO<b.dateISO?1:-1;
+    return b.sortAt-a.sortAt;
+  });
+  return out;
+}
+function fbJoin(list){
+  if(list.length<=1)return list[0]||"";
+  return list.slice(0,-1).join(", ")+" and "+list[list.length-1];
+}
+function fbLb(n){return (Math.round((Number(n)||0)*10)/10).toString();}
+function feedbackData(w){
+  if(!w||w.status!=="finished"||!histSets(w))return null;
+  var exs=exercisesFromWorkoutRecord(w);
+  var done=exs.filter(function(ex){return ex.logged.length>0;});
+  if(!done.length)return null;
+  var sets=0,target=0,muscles=[];
+  exs.forEach(function(ex){target+=Number(ex.sets)||0;});
+  done.forEach(function(ex){
+    sets+=ex.logged.length;
+    var mus=ex.muscle||muscleForExercise(ex.name);
+    if(mus&&muscles.indexOf(mus)<0)muscles.push(mus);
+  });
+  var items=done.map(function(ex,i){
+    var eq=equipFor(ex.name);
+    var cur=displaySets({sets:ex.logged.map(function(s){return [Number(s.w)||0,Number(s.r)||0];}),source:w.source},eq);
+    var priors=fbPriorSessions(w,ex.name);
+    var last=priors.length?displaySets({sets:priors[0].sets,source:priors[0].source},eq):null;
+    var priorTop=0;
+    priors.forEach(function(p){
+      var t=fbTopSet(displaySets({sets:p.sets,source:p.source},eq));
+      if(t&&t[0]>priorTop)priorTop=t[0];
+    });
+    var top=fbTopSet(cur),weighted=cur.filter(function(s){return s[0]>0;});
+    var earned=!!(top&&top[0]>0&&weighted.length&&ex.logged.length>=(Number(ex.sets)||1)&&
+      weighted.every(function(s){return s[1]>=12;}));
+    return {ex:ex,i:i,eq:eq,cur:cur,last:last,top:top,lastTop:last?fbTopSet(last):null,
+      priorTop:priorTop,earned:earned,
+      ea:(eq.equip==="dumbbells"&&top&&top[0]>0)?" lb ea":" lb"};
+  });
+  var wins=[];
+  items.forEach(function(it){
+    var name=it.ex.name;
+    if(it.earned){
+      wins.push({it:it,score:100,text:name+": 12 or more reps on every weighted set (top "+fbLb(it.top[0])+it.ea+"). You earned +5 lb next time: "+fbLb(it.top[0]+5)+it.ea+"."});
+    }else if(it.lastTop&&it.top[0]>0&&it.top[0]>it.lastTop[0]){
+      wins.push({it:it,score:it.top[0]>it.priorTop?110:80,
+        text:name+" "+fbLb(it.top[0])+it.ea+" × "+it.top[1]+(it.top[0]>it.priorTop?" — your heaviest yet, ":" — ")+fbLb(it.top[0]-it.lastTop[0])+" lb heavier than last time ("+fbLb(it.lastTop[0])+it.ea+")."});
+    }else if(it.last&&it.top[0]===it.lastTop[0]&&it.cur.length===it.last.length&&fbReps(it.cur)>fbReps(it.last)){
+      var d=fbReps(it.cur)-fbReps(it.last);
+      wins.push({it:it,score:60,text:name+": "+(it.top[0]>0?("same "+fbLb(it.top[0])+it.ea+", "):"bodyweight, ")+d+" more rep"+(d===1?"":"s")+" than last time."});
+    }
+  });
+  wins.sort(function(a,b){return (b.score-a.score)||(a.it.i-b.it.i);});
+  wins=wins.slice(0,2);
+  var skipped=exs.filter(function(ex){return !ex.logged.length;});
+  var short=done.filter(function(ex){return ex.logged.length<(Number(ex.sets)||0);});
+  var lines=[];
+  if(wins.length){
+    wins.forEach(function(x,j){lines.push({label:j?"Also":"Best win",text:x.text});});
+  }else{
+    var withPrior=null;
+    items.forEach(function(it){if(!withPrior&&it.lastTop)withPrior=it;});
+    if(withPrior){
+      var it2=withPrior;
+      lines.push({label:"Last time",text:"No new best today. "+it2.ex.name+" top set "+
+        (it2.top[0]>0?fbLb(it2.top[0])+it2.ea+" × "+it2.top[1]:"bodyweight × "+it2.top[1])+
+        ", last time "+(it2.lastTop[0]>0?fbLb(it2.lastTop[0])+it2.ea+" × "+it2.lastTop[1]:"bodyweight × "+it2.lastTop[1])+
+        (it2.top[0]<it2.lastTop[0]?". Lighter day — form first, come back strong.":". Solid work still counts.")});
+    }else{
+      lines.push({label:"Starting point",text:"First numbers I have for this workout. Now we have something to beat."});
+    }
+  }
+  if(skipped.length){
+    var names=skipped.slice(0,2).map(function(ex){return ex.name;});
+    lines.push({label:"Watch",text:"You left "+fbJoin(names)+(skipped.length>2?(" and "+(skipped.length-2)+" more"):"")+" out, Soroush. Next time finish the plan — those sets count."});
+  }else if(short.length){
+    lines.push({label:"Watch",text:short[0].name+" was short: "+short[0].logged.length+" of "+short[0].sets+" sets"+(short.length>1?(", and "+(short.length-1)+" more exercise"+(short.length>2?"s":"")+" short"):"")+". Get all the sets next time."});
+  }else{
+    lines.push({label:"Watch",text:"You finished every exercise. That is the standard."});
+  }
+  var cardio=CARDIO_HISTORY.filter(function(c){return c.dateISO===w.dateISO;});
+  if(cardio.length){
+    var mins=0,types=[];
+    cardio.forEach(function(c){mins+=Number(c.minutes)||0;if(types.indexOf(c.type)<0)types.push(c.type);});
+    lines.push({label:"Cardio",text:fbJoin(types)+" · "+fbLb(mins)+" min today. Good for your heart."});
+  }
+  var earnedIt=null;
+  items.forEach(function(it){if(!earnedIt&&it.earned)earnedIt=it;});
+  var focus;
+  if(earnedIt)focus=earnedIt.ex.name+" at "+fbLb(earnedIt.top[0]+5)+earnedIt.ea+". Clean reps, no rushing.";
+  else if(skipped.length)focus="Do "+skipped[0].name+" — all "+skipped[0].sets+" sets.";
+  else if(short.length)focus="Finish "+short[0].name+": all "+short[0].sets+" sets.";
+  else{
+    var below=null;
+    items.forEach(function(it){
+      if(!below&&it.cur.some(function(s){return s[1]<(Number(it.ex.reps)||0);}))below=it;
+    });
+    if(below)focus=below.ex.name+": get every set to "+below.ex.reps+" reps before more weight.";
+    else focus=items[0].ex.name+": same weight, try 1 more rep on the last set.";
+  }
+  lines.push({label:"Next time",text:focus});
+  var wd=weekdayOfISO(w.dateISO);if(wd<0)wd=dow;
+  var ni=(wd+1)%7,npi=planIndex(ni),nplan=npi>=0?currentWeek()[npi]:null;
+  lines.push({label:"Recovery",text:"Protein 135–170 g, water, sleep 7–9 hours. "+
+    (nplan?("Tomorrow: "+DAY_SHORT[ni]+" "+nplan.title+"."):"Tomorrow is your rest day. Enjoy it.")});
+  var ratio=target?sets/target:1;
+  var openers=ratio>=1?["Strong work, Soroush.","That is how it is done, Soroush.","Good day, Soroush."]
+    :ratio>=0.75?["Good work, Soroush.","Solid day, Soroush.","Nice work, Soroush."]
+    :["You showed up, Soroush — but this was a short one.","Short day, Soroush. Let us be honest."];
+  var opener=openers[dateHash((w.dateISO||"")+"|"+(w.t||""))%openers.length];
+  var summary=opener+" "+(target&&sets<=target?(sets+" of "+target+" sets"):(sets+" sets"+(target?(" — the plan was "+target):"")))+
+    " · "+done.length+" of "+exs.length+" exercises."+
+    (muscles.length?(" You trained "+fbJoin(muscles.map(function(m){return m.toLowerCase();}))+"."):"");
+  return {title:w.t,dateISO:w.dateISO,summary:summary,lines:lines};
+}
+function feedbackHtml(w){
+  var f=feedbackData(w);
+  if(!f)return "";
+  return '<section class="card feedback-card"><p class="tip">'+(f.dateISO===dateISOOf(today)?"Today's feedback":"Trainer feedback")+'</p>'+
+  '<p class="say">'+esc(f.title)+' done</p><p class="mute">'+esc(f.summary)+'</p>'+
+  '<ul class="feedback-list">'+f.lines.map(function(l){
+    return '<li><b>'+esc(l.label)+':</b> '+esc(l.text)+'</li>';
+  }).join("")+'</ul></section>';
+}
+function justFinishedWorkout(){
+  var ref=state.justFinished;
+  if(!ref)return null;
+  var found=null;
+  HISTORY.forEach(function(w){
+    if(found||w.status!=="finished")return;
+    if(ref.id&&w.id===ref.id)found=w;
+  });
+  if(!found)HISTORY.forEach(function(w){
+    if(!found&&w.status==="finished"&&w.dateISO===ref.dateISO&&w.t===ref.title)found=w;
+  });
+  return found;
+}
+/* Rest by muscle: the times the timer uses, changeable per group. */
+function restByMuscleHtml(){
+  var own=Object.keys(restBy).length;
+  var h='<section class="card"><h2><button type="button" class="vehead" id="rest-muscle-toggle" aria-expanded="'+(state.restOpen?"true":"false")+'" aria-controls="rest-muscle-body"><b>Rest by muscle</b><span>timer times</span><span class="arr" id="rest-muscle-arrow" aria-hidden="true">'+(state.restOpen?"▲":"▼")+'</span></button></h2>'+
+  '<div id="rest-muscle-body"'+(state.restOpen?"":" hidden")+'>'+
+  '<p class="small mute" style="margin:8px 0 4px">Big muscles rest longer, arms rest less. Tap −15 or +15 to change a group.</p>';
+  REST_GROUPS.forEach(function(g){
+    h+='<div class="rest-row"><b>'+g+'</b><span class="rest-time" id="rest-time-'+g+'">'+fmtT(restGroupSecs(g))+'</span>'+
+    '<button class="chip" type="button" data-restg="'+g+'" data-restd="-15" aria-label="'+g+' rest minus 15 seconds">−15</button>'+
+    '<button class="chip" type="button" data-restg="'+g+'" data-restd="15" aria-label="'+g+' rest plus 15 seconds">+15</button></div>';
+  });
+  if(own){
+    h+='<p class="small mute" style="margin:12px 0 0">'+own+' exercise'+(own===1?" has":"s have")+' your own time from the timer −15/+15. Those keep their own time.</p>'+
+    '<button class="btn ghost wide" id="rest-reset-ex" type="button" style="margin-top:10px">Use muscle times for every exercise</button>';
+  }
+  return h+'</div></section>';
+}
 function coachHtml(){
   var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null, ct=cardioToday(), doneToday=completedForDateISO(dateISOOf(today));
   var sets=0;HISTORY.forEach(function(w){sets+=histSets(w);});
@@ -2688,7 +2919,7 @@ function coachHtml(){
   '<p class="small sync'+(state.sync==="error"?" err":"")+'" id="sync-status" role="status">'+esc(syncText())+"</p>"+
   '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+historyHtml()+"</div></section>";
   var tw=trainerWeek(),todayText=doneToday?("Done today · "+histSets(doneToday)+" sets"):(plan?("Today · "+plan.title):"Today · Rest");
-  var h='<div class="coach-tab"><header class="coach-hero"><h1>My Coach</h1><p class="sub">Your personal trainer, Soroush.</p><div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div></header>'+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+
+  var h='<div class="coach-tab"><header class="coach-hero"><h1>My Coach</h1><p class="sub">Your personal trainer, Soroush.</p><div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div></header>'+(doneToday?feedbackHtml(doneToday):"")+muscleBalanceHtml()+restByMuscleHtml()+progressHtml()+j+phaseCardHtml()+
   '<section class="card coach"><p class="tip">Coach</p>'+
   (doneToday?'<p class="say">Done today: '+esc(doneToday.t)+'</p><p class="mute">'+histSets(doneToday)+' sets. Good work, Soroush. '+esc(restRecoveryLines(trainerWeek()).join(" "))+'</p>'
        :plan?'<p class="say">Today: '+esc(plan.title)+"</p><p class='mute'>"+esc(plan.note)+" Aim for 8–12 good reps. Hit 12 on every weighted set? Add 5 lb next time.</p>"
@@ -2767,7 +2998,7 @@ function bind(){
   if(start)start.onclick=function(){
     var plan=currentWeek()[planIndex(state.selected)], exs=[];
     plan.groups.forEach(function(g){g.exercises.forEach(function(ex){
-      exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,logged:[]});
+      exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,main:!!ex.main,muscle:g.muscle,logged:[]});
     });});
     var now=new Date(),iso=dateISOOf(now),prior=null;
     HISTORY.forEach(function(w){if(!prior&&w.status==="in-progress"&&w.t===plan.title&&w.dateISO===iso)prior=w;});
@@ -3059,7 +3290,9 @@ function bind(){
     }
     saving.workout=true;fin.disabled=true;fin.textContent="Saving…";
     queueWorkoutSave("finished").then(function(){
-      saving.workout=false;skipRest();clearKeepAwake();state.workout=null;state.tab="cardio";toast(state.sync==="local"?"Workout saved on this phone. Great job!":"Workout saved. Great job!");render();window.scrollTo(0,0);
+      saving.workout=false;skipRest();clearKeepAwake();
+      state.justFinished=state.workout?{id:state.workout.id||null,dateISO:state.workout.dateISO,title:state.workout.title}:null;
+      state.workout=null;state.tab="cardio";toast(state.sync==="local"?"Workout saved on this phone. Great job!":"Workout saved. Great job!");render();window.scrollTo(0,0);
     }).catch(function(err){
       saving.workout=false;fin.disabled=false;fin.textContent="Finish workout";state.sync=localAvailable?"local":"error";
       console.error("Lift Log workout save failed",err);
@@ -3154,6 +3387,28 @@ function bind(){
     jt.setAttribute("aria-expanded",state.journalOpen?"true":"false");
     var body=document.getElementById("journal-body");if(body)body.hidden=!state.journalOpen;
     var lab=document.getElementById("journal-action-label");if(lab)lab.textContent=state.journalOpen?"Hide":"Show";
+  };
+  var rmt=document.getElementById("rest-muscle-toggle");
+  if(rmt)rmt.onclick=function(){
+    state.restOpen=!state.restOpen;
+    rmt.setAttribute("aria-expanded",state.restOpen?"true":"false");
+    var body=document.getElementById("rest-muscle-body");if(body)body.hidden=!state.restOpen;
+    var arr=document.getElementById("rest-muscle-arrow");if(arr)arr.textContent=state.restOpen?"▲":"▼";
+  };
+  Array.prototype.forEach.call(document.querySelectorAll("[data-restg]"),function(b){
+    b.onclick=function(){
+      var g=b.getAttribute("data-restg"),d=Number(b.getAttribute("data-restd"))||0;
+      if(REST_GROUPS.indexOf(g)<0)return;
+      restMuscle[g]=Math.max(30,Math.min(300,restGroupSecs(g)+d));
+      saveRestMuscle();
+      var t=document.getElementById("rest-time-"+g);
+      if(t)t.textContent=fmtT(restGroupSecs(g));
+    };
+  });
+  var rre=document.getElementById("rest-reset-ex");
+  if(rre)rre.onclick=function(){
+    if(!confirm("Use the muscle times for every exercise? Your own exercise times will be removed."))return;
+    restBy={};saveRestBy();render();toast("Muscle times are on for every exercise");
   };
   var sh=document.getElementById("see-history");
   if(sh)sh.onclick=function(){state.tab="coach";state.journalOpen=true;state.earnedOpen=false;render();window.scrollTo(0,0);};
