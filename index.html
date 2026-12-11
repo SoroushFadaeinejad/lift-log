@@ -356,6 +356,23 @@ nav .nav-emoji{font-size:21px;line-height:1;margin-right:5px}
  .cardio-tab .cardio-timer-row{gap:10px}.cardio-tab .timer{font-size:44px}.cardio-tab .cardio-timer-row .btn{min-width:116px;padding:6px 12px}
 }
 @media(max-width:340px){.plan-tab .phasecard .row{flex-direction:column;align-items:stretch}.plan-tab .phase-next{width:100%}}
+
+/* Floating tab bar — same navy/blue glass as the cards, icon over label
+   like a real iPhone app. Bar is 76px tall sitting 10px above the safe
+   area, so content gets extra bottom padding and the rest-timer panel
+   moves up clear of it. */
+main{padding-bottom:calc(136px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+nav{left:12px;right:12px;bottom:calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));max-width:536px;margin:0 auto;gap:4px;padding:6px;border:1px solid rgba(112,151,235,.30);border-radius:27px;background:linear-gradient(155deg,rgba(18,38,90,.88),rgba(8,20,47,.90));-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 20px 46px rgba(0,0,0,.50),inset 0 1px 0 rgba(255,255,255,.09)}
+nav button{flex:1 1 0;height:62px;min-height:62px;flex-direction:column;gap:2px;padding:6px 2px 5px;border-radius:21px;color:var(--mute);transition:background .18s ease,color .18s ease,box-shadow .18s ease;-webkit-tap-highlight-color:transparent}
+nav .nav-emoji{font-size:23px;line-height:1.15;margin:0}
+nav .nav-label{font-size:14px;font-weight:700;line-height:1.1;letter-spacing:.01em;white-space:nowrap}
+nav button[aria-current="page"]{color:var(--accink);background:var(--grad);box-shadow:0 8px 22px rgba(0,150,253,.42),inset 0 1px 0 rgba(255,255,255,.45)}
+nav button[aria-current="page"] .nav-emoji{transform:scale(1.08)}
+nav button:active{transform:scale(.97)}
+#rest{bottom:calc(96px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+@media(max-width:380px){nav{left:10px;right:10px}nav .nav-emoji{font-size:21px}nav .nav-label{font-size:13px}}
+@media(max-width:340px){nav{gap:2px;padding:5px}nav button{height:58px;min-height:58px}nav .nav-label{font-size:12.5px}}
+@media (prefers-reduced-motion:reduce){nav button{transition:none}nav button:active,nav button[aria-current="page"] .nav-emoji{transform:none}}
 </style>
 </head>
 <body>
@@ -1034,9 +1051,9 @@ function toast(msg){var t=document.getElementById("toast");t.textContent=msg;t.c
 function fmtT(s){var mm=Math.floor(s/60),ss=s%60;return mm+":"+(ss<10?"0":"")+ss;}
 
 function renderNav(){
-  var tabs=[["plan","<span class='nav-emoji' aria-hidden='true'>🏋️‍♂️</span> Plan"],["cardio","❤️ Cardio"],["coach","🧠 My Coach"]];
+  var tabs=[["plan","🏋️‍♂️","Plan"],["cardio","❤️","Cardio"],["coach","🧠","My Coach"]];
   document.getElementById("nav").innerHTML=tabs.map(function(t){
-    return '<button data-tab="'+t[0]+'"'+(state.tab===t[0]?' aria-current="page"':'')+'>'+t[1]+"</button>";
+    return '<button data-tab="'+t[0]+'"'+(state.tab===t[0]?' aria-current="page"':'')+'><span class="nav-emoji" aria-hidden="true">'+t[1]+'</span><span class="nav-label">'+t[2]+"</span></button>";
   }).join("");
   Array.prototype.forEach.call(document.querySelectorAll("#nav button"),function(b){
     b.onclick=function(){state.tab=b.getAttribute("data-tab");if(state.tab==="coach"){state.journalOpen=false;state.earnedOpen=false;}state.viewing=null;render();window.scrollTo(0,0);};
