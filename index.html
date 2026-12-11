@@ -478,10 +478,6 @@ ol.steps{line-height:1.55}
 .feedback-list li{padding:9px 0;border-top:1px solid var(--line);line-height:1.5}
 .feedback-list li b{color:var(--acc2)}
 .rest-line{margin:8px 0 0}
-.rest-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
-.rest-row b{flex:1;min-width:0}
-.rest-row .rest-time{font:700 21px "Barlow Condensed",sans-serif;color:var(--acc);min-width:48px;text-align:center;font-variant-numeric:tabular-nums}
-.rest-row button{min-height:44px;min-width:56px;padding:6px 12px}
 @media (prefers-reduced-motion:reduce){
  button{transition:none}
  button:active:not(:disabled){transform:none}
@@ -581,7 +577,7 @@ HISTORY.forEach(function(w,i){
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c,i){var dt=parseDateLabel(c[0]);return{id:"seed-cardio-"+dateISOOf(dt)+"-"+slugify(c[1]),d:c[0],dateISO:dateISOOf(dt),sortAt:dt.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};});
 var BODY_WEIGHTS=[{id:"seed-body-weight-2026-12-04",d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
 var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,keepAwake:false,addEx:{q:"",sets:3,reps:10,muscle:"Auto"},removeConfirmEx:-1,
-  bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:false,earnedOpen:false,restOpen:false,justFinished:null,sync:"connecting"};
+  bodyWeight:"",aiQ:"",trainerAnswer:"",cardioSec:0,cardioRunning:false,journalOpen:false,earnedOpen:false,justFinished:null,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
    "Use this phase". phaseState persists in Firestore meta/state and falls
@@ -599,16 +595,14 @@ function saveRestBy(){try{localStorage.setItem("liftlog-restBy",JSON.stringify(r
 /* Rest by muscle group. Big muscles need more rest than arms, so each
    group has its own time instead of one time for the whole workout.
    Calves get their own short time even though they sit in Legs in the
-   plan. Soroush can change any group in My Coach > Rest by muscle
-   (saved on this phone, same as the per-exercise times). Order is
+   plan. The My Coach card was removed at Soroush's request (Dec 11);
+   any group times already saved on this phone are still honored. Order is
    simple: a saved per-exercise time (set with -15/+15 on the timer)
-   wins, then the muscle group time. No hidden heavy/compound bonus,
-   so the list he sees is the time he gets. */
+   wins, then the muscle group time. No hidden heavy/compound bonus. */
 var REST_GROUPS=["Chest","Back","Legs","Glutes","Shoulders","Biceps","Triceps","Calves","Abs"];
 var REST_DEFAULTS={Chest:120,Back:120,Legs:150,Glutes:150,Shoulders:90,Biceps:75,Triceps:75,Calves:60,Abs:60};
 var restMuscle={};
 try{restMuscle=JSON.parse(localStorage.getItem("liftlog-restMuscle")||"{}")||{};}catch(e){restMuscle={};}
-function saveRestMuscle(){try{localStorage.setItem("liftlog-restMuscle",JSON.stringify(restMuscle));}catch(e){}}
 function restGroupSecs(g){
   var v=Number(restMuscle[g]);
   return (v>=30&&v<=300)?v:(REST_DEFAULTS[g]||90);
@@ -1650,7 +1644,7 @@ function saveSpot(){
       openEx:state.openEx,openExName:ex?ex.name:"",
       openGroups:state.openGroups||{},openVe:state.openVe||{},
       showForm:!!state.showForm,wsOpen:!!state.wsOpen,showPlates:!!state.showPlates,
-      journalOpen:!!state.journalOpen,earnedOpen:!!state.earnedOpen,restOpen:!!state.restOpen,
+      journalOpen:!!state.journalOpen,earnedOpen:!!state.earnedOpen,
       phasePreview:!!state.phasePreview,cardioSec:state.cardioSec||0,
       rest:{end:restEnd||0,paused:restPaused,ex:restEx||"",pushEx:pushExName||"",total:restTotal||0},
       scroll:spotScroll!==null?spotScroll:(window.scrollY||document.documentElement.scrollTop||0)
@@ -1678,7 +1672,7 @@ function applySpot(spot,finalTry){
   if(typeof spot.selected==="number"&&spot.selected>=0&&spot.selected<=6)state.selected=spot.selected;
   state.openGroups=spot.openGroups&&typeof spot.openGroups==="object"?spot.openGroups:{};
   state.openVe=spot.openVe&&typeof spot.openVe==="object"?spot.openVe:{};
-  state.journalOpen=!!spot.journalOpen;state.earnedOpen=!!spot.earnedOpen;state.restOpen=!!spot.restOpen;
+  state.journalOpen=!!spot.journalOpen;state.earnedOpen=!!spot.earnedOpen;
   state.phasePreview=!!spot.phasePreview;
   state.cardioSec=Number(spot.cardioSec)||0;state.cardioRunning=false;
   state.workout=null;state.viewing=null;
@@ -2918,23 +2912,6 @@ function justFinishedWorkout(){
   });
   return found;
 }
-/* Rest by muscle: the times the timer uses, changeable per group. */
-function restByMuscleHtml(){
-  var own=Object.keys(restBy).length;
-  var h='<section class="card"><h2><button type="button" class="vehead" id="rest-muscle-toggle" aria-expanded="'+(state.restOpen?"true":"false")+'" aria-controls="rest-muscle-body"><b>Rest by muscle</b><span>timer times</span><span class="arr" id="rest-muscle-arrow" aria-hidden="true">'+(state.restOpen?"▲":"▼")+'</span></button></h2>'+
-  '<div id="rest-muscle-body"'+(state.restOpen?"":" hidden")+'>'+
-  '<p class="small mute" style="margin:8px 0 4px">Big muscles rest longer, arms rest less. Tap −15 or +15 to change a group.</p>';
-  REST_GROUPS.forEach(function(g){
-    h+='<div class="rest-row"><b>'+g+'</b><span class="rest-time" id="rest-time-'+g+'">'+fmtT(restGroupSecs(g))+'</span>'+
-    '<button class="chip" type="button" data-restg="'+g+'" data-restd="-15" aria-label="'+g+' rest minus 15 seconds">−15</button>'+
-    '<button class="chip" type="button" data-restg="'+g+'" data-restd="15" aria-label="'+g+' rest plus 15 seconds">+15</button></div>';
-  });
-  if(own){
-    h+='<p class="small mute" style="margin:12px 0 0">'+own+' exercise'+(own===1?" has":"s have")+' your own time from the timer −15/+15. Those keep their own time.</p>'+
-    '<button class="btn ghost wide" id="rest-reset-ex" type="button" style="margin-top:10px">Use muscle times for every exercise</button>';
-  }
-  return h+'</div></section>';
-}
 function coachHtml(){
   var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null, ct=cardioToday(), doneToday=completedForDateISO(dateISOOf(today));
   var sets=0;HISTORY.forEach(function(w){sets+=histSets(w);});
@@ -2944,7 +2921,7 @@ function coachHtml(){
   '<p class="small sync'+(state.sync==="error"?" err":"")+'" id="sync-status" role="status">'+esc(syncText())+"</p>"+
   '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+historyHtml()+"</div></section>";
   var tw=trainerWeek(),todayText=doneToday?("Done today · "+histSets(doneToday)+" sets"):(plan?("Today · "+plan.title):"Today · Rest");
-  var h='<div class="coach-tab"><header class="coach-hero"><h1>My Coach</h1><p class="sub">Your personal trainer, Soroush.</p><div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div></header>'+(doneToday?feedbackHtml(doneToday):"")+muscleBalanceHtml()+restByMuscleHtml()+progressHtml()+j+phaseCardHtml()+
+  var h='<div class="coach-tab"><header class="coach-hero"><h1>My Coach</h1><p class="sub">Your personal trainer, Soroush.</p><div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div></header>'+(doneToday?feedbackHtml(doneToday):"")+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+
   '<section class="card coach"><p class="tip">Coach</p>'+
   (doneToday?'<p class="say">Done today: '+esc(doneToday.t)+'</p><p class="mute">'+histSets(doneToday)+' sets. Good work, Soroush. '+esc(restRecoveryLines(trainerWeek()).join(" "))+'</p>'
        :plan?'<p class="say">Today: '+esc(plan.title)+"</p><p class='mute'>"+esc(plan.note)+" Aim for 8–12 good reps. Hit 12 on every weighted set? Add 5 lb next time.</p>"
@@ -3412,28 +3389,6 @@ function bind(){
     jt.setAttribute("aria-expanded",state.journalOpen?"true":"false");
     var body=document.getElementById("journal-body");if(body)body.hidden=!state.journalOpen;
     var lab=document.getElementById("journal-action-label");if(lab)lab.textContent=state.journalOpen?"Hide":"Show";
-  };
-  var rmt=document.getElementById("rest-muscle-toggle");
-  if(rmt)rmt.onclick=function(){
-    state.restOpen=!state.restOpen;
-    rmt.setAttribute("aria-expanded",state.restOpen?"true":"false");
-    var body=document.getElementById("rest-muscle-body");if(body)body.hidden=!state.restOpen;
-    var arr=document.getElementById("rest-muscle-arrow");if(arr)arr.textContent=state.restOpen?"▲":"▼";
-  };
-  Array.prototype.forEach.call(document.querySelectorAll("[data-restg]"),function(b){
-    b.onclick=function(){
-      var g=b.getAttribute("data-restg"),d=Number(b.getAttribute("data-restd"))||0;
-      if(REST_GROUPS.indexOf(g)<0)return;
-      restMuscle[g]=Math.max(30,Math.min(300,restGroupSecs(g)+d));
-      saveRestMuscle();
-      var t=document.getElementById("rest-time-"+g);
-      if(t)t.textContent=fmtT(restGroupSecs(g));
-    };
-  });
-  var rre=document.getElementById("rest-reset-ex");
-  if(rre)rre.onclick=function(){
-    if(!confirm("Use the muscle times for every exercise? Your own exercise times will be removed."))return;
-    restBy={};saveRestBy();render();toast("Muscle times are on for every exercise");
   };
   var sh=document.getElementById("see-history");
   if(sh)sh.onclick=function(){state.tab="coach";state.journalOpen=true;state.earnedOpen=false;render();window.scrollTo(0,0);};
