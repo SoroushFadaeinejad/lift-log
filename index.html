@@ -2921,12 +2921,12 @@ function coachHtml(){
   '<p class="small sync'+(state.sync==="error"?" err":"")+'" id="sync-status" role="status">'+esc(syncText())+"</p>"+
   '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+historyHtml()+"</div></section>";
   var tw=trainerWeek(),todayText=doneToday?("Done today · "+histSets(doneToday)+" sets"):(plan?("Today · "+plan.title):"Today · Rest");
-  var h='<div class="coach-tab"><header class="coach-hero"><h1>My Coach</h1><p class="sub">Your personal trainer, Soroush.</p><div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div></header>'+(doneToday?feedbackHtml(doneToday):"")+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+
-  '<section class="card coach"><p class="tip">Coach</p>'+
+  var coachCard='<section class="card coach"><p class="tip">Coach</p>'+
   (doneToday?'<p class="say">Done today: '+esc(doneToday.t)+'</p><p class="mute">'+histSets(doneToday)+' sets. Good work, Soroush. '+esc(restRecoveryLines(trainerWeek()).join(" "))+'</p>'
        :plan?'<p class="say">Today: '+esc(plan.title)+"</p><p class='mute'>"+esc(plan.note)+" Aim for 8–12 good reps. Hit 12 on every weighted set? Add 5 lb next time.</p>"
        :'<p class="say">Today: rest</p><p class="mute">Recovery helps you grow. Easy walk if you feel like it.</p>')+
-  (doneToday?"":'<p class="small"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p>")+"</section>"+askHtml()+
+  (doneToday?"":'<p class="small"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p>")+"</section>";
+  var h='<div class="coach-tab"><header class="coach-hero"><h1>My Coach</h1><p class="sub">Your personal trainer, Soroush.</p><div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div></header>'+(doneToday?feedbackHtml(doneToday):"")+coachCard+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+askHtml()+
   '<section class="card weight-card"><h2>My weight</h2><div class="log">'+
   '<label>Weight (lb)<input aria-label="My weight in pounds" id="bw" type="number" inputmode="decimal" min="0" step="any" value="'+esc(state.bodyWeight)+'" placeholder="190" /></label>'+
   '<label>&nbsp;<button class="btn" id="bw-save" style="width:100%">Save</button></label></div>'+
