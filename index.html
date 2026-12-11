@@ -956,14 +956,19 @@ function osCancelCurrent(){
   return osCancelId(id,end);
 }
 function osEnqueue(fn){pushChain=pushChain.then(fn,fn).catch(function(){});return pushChain;}
-/* iOS shows our headings title first, then adds "from Lift Log" itself
-   (the Home Screen app name; not editable per message), then the body.
-   So the exercise name goes in headings. pushExName is kept separate
-   from restEx: switching exercises mid-rest renames the notification
-   without moving the timer's per-exercise rest-length override. */
-function pushTitle(name){
+/* Requested order: Lift Log first, exercise name in the middle, then
+   "Rest done, next set". OneSignal's subtitle is native iOS/macOS
+   (APNs) only, not web push, and the message body has no styling, so
+   the closest real layout is headings="Lift Log" (the only line iOS
+   bolds) and a two-line body: exercise, newline, rest line. iOS also
+   inserts its own "from Lift Log" attribution under the title (the
+   Home Screen app name; not editable per message). pushExName is kept
+   separate from restEx: switching exercises mid-rest renames the
+   notification without moving the timer's per-exercise rest-length
+   override. */
+function pushExerciseLabel(name){
   var t=String(name||"").replace(/[\u0000-\u001f\u007f]+/g," ").replace(/\s+/g," ").trim();
-  if(!t)return "Lift Log";
+  if(!t)return "";
   return t.length>80?t.slice(0,79).trim()+"…":t;
 }
 function pushExerciseChanged(name){
@@ -977,12 +982,12 @@ function pushExerciseChanged(name){
   if(restPaused===null&&restEnd-Date.now()>10000)pushSchedule(restEnd,2000);
   else saveSpot();
 }
-function osDoSchedule(seq,end,title){
+function osDoSchedule(seq,end,exName){
   if(seq!==pushSeq)return Promise.resolve();
   return osCancelCurrent().then(function(){
     if(seq!==pushSeq||!osReady()||end-Date.now()<3000||!osRateOk(end))return;
     var body={app_id:OS_APP_ID,target_channel:"push",include_subscription_ids:[osSubId],
-      headings:{en:title},contents:{en:"Rest done, next set"},
+      headings:{en:"Lift Log"},contents:{en:(exName?exName+"\n":"")+"Rest done, next set"},
       url:"https://soroushfadaeinejad.github.io/lift-log/?restore=1",
       send_after:new Date(end).toISOString(),ttl:300,web_push_topic:"lift-log-rest",
       idempotency_key:osUuid()};
@@ -997,10 +1002,10 @@ function osDoSchedule(seq,end,title){
 }
 function pushSchedule(end,debounceMs){
   saveSpot();
-  var seq=++pushSeq,title=pushTitle(pushExName||restEx);
+  var seq=++pushSeq,exName=pushExerciseLabel(pushExName||restEx);
   if(pushDebounce)clearTimeout(pushDebounce);
   pushConfirmedEnd=0;
-  pushDebounce=setTimeout(function(){pushDebounce=null;osEnqueue(function(){return osDoSchedule(seq,end,title);});},debounceMs||0);
+  pushDebounce=setTimeout(function(){pushDebounce=null;osEnqueue(function(){return osDoSchedule(seq,end,exName);});},debounceMs||0);
 }
 function pushCancel(){
   saveSpot();
