@@ -1,0 +1,18 @@
+{
+  "name": "Lift Log",
+  "short_name": "Lift Log",
+  "id": "/lift-log/",
+  "start_url": "/lift-log/",
+  "scope": "/lift-log/",
+  "display": "standalone",
+  "background_color": "#050B18",
+  "theme_color": "#050B18",
+  "icons": [
+    {
+      "src": "/lift-log/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
