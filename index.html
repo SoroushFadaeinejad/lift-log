@@ -1051,7 +1051,7 @@ function toast(msg){var t=document.getElementById("toast");t.textContent=msg;t.c
 function fmtT(s){var mm=Math.floor(s/60),ss=s%60;return mm+":"+(ss<10?"0":"")+ss;}
 
 function renderNav(){
-  var tabs=[["plan","🏋️‍♂️","Plan"],["cardio","❤️","Cardio"],["coach","🧠","My Coach"]];
+  var tabs=[["plan","🏋️‍♂️","Plan"],["cardio","🚴‍♂️","Cardio"],["coach","💪","My Coach"]];
   document.getElementById("nav").innerHTML=tabs.map(function(t){
     return '<button data-tab="'+t[0]+'"'+(state.tab===t[0]?' aria-current="page"':'')+'><span class="nav-emoji" aria-hidden="true">'+t[1]+'</span><span class="nav-label">'+t[2]+"</span></button>";
   }).join("");
