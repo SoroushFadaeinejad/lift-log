@@ -695,7 +695,13 @@ function copyKind(){
   var ok="";try{ok=localStorage.getItem("liftlog-approved-uid")||"";}catch(e){}
   return ok===knownUid?"main":"unknown";
 }
-function saveBlocked(){var k=copyKind();return k==="wrong"||k==="unknown";}
+function saveBlocked(){return copyKind()!=="main";} /* checking, wrong and new copies cannot save */
+function blockedSaveHtml(){
+  var k=copyKind();
+  if(k==="checking")return '<div class="copy-guard" style="margin:12px 0 0"><p><b>Checking this copy.</b> Saving is off for a moment.</p></div>';
+  if(k==="unknown")return '<div class="copy-guard" style="margin:12px 0 0"><p><b>Do not log here yet.</b> This is a new copy. Open Lift Log from your Home Screen icon.</p></div>';
+  return '<div class="copy-guard" style="margin:12px 0 0"><p><b>Wrong copy — do not log here.</b> Open Lift Log from your Home Screen icon.</p></div>';
+}
 function blockedError(){return new Error("Wrong copy of Lift Log — nothing was saved here.");}
 function copyWhere(){
   var standalone=false;
@@ -703,7 +709,8 @@ function copyWhere(){
   return standalone?"the Home Screen app":"a browser tab";
 }
 function copyGuardHtml(){
-  var k=copyKind();if(k!=="wrong"&&k!=="unknown")return "";
+  var k=copyKind();if(k==="main")return "";
+  if(k==="checking")return '<section class="copy-guard" role="alert"><h2>Checking this copy</h2><p>Saving is off until Lift Log knows which copy this is.</p></section>';
   if(k==="wrong")return '<section class="copy-guard" role="alert"><h2>Wrong copy of Lift Log</h2>'+
     '<p><b>Do not log here.</b> This is the browser copy. Your real Lift Log is your Home Screen icon, and workouts saved here do not show there.</p>'+
     '<p>Close this, then open Lift Log from your Home Screen icon. You can look here, but saving is off.</p></section>';
@@ -714,14 +721,35 @@ function copyGuardHtml(){
 /* Append-only journal on this phone: every workout save is added here
    and merges/sync never rewrite it, so the sets as logged survive even
    if a sync merge ever picks the wrong copy. */
-function journalWorkout(record){
-  if(!localAvailable||!record)return;
+function journalWorkout(record,deleted){
+  if(!localAvailable||!record)return false;
   try{
     var j=JSON.parse(localStorage.getItem("liftlog-journal-v1")||"[]");
     if(!Array.isArray(j))j=[];
-    j.push({at:Date.now(),record:JSON.parse(JSON.stringify(record))});
-    localStorage.setItem("liftlog-journal-v1",JSON.stringify(j.slice(-400)));
-  }catch(e){}
+    var entry={at:Date.now(),record:JSON.parse(JSON.stringify(record))};
+    if(deleted)entry.deleted=true;
+    j.push(entry);
+    if(j.length>400){
+      /* Compact to the latest entry per workout instead of dropping
+         old workouts off the end: recovery must cover every day. */
+      var seen={},kept=[];
+      for(var i=j.length-1;i>=0;i--){
+        var r=j[i]&&j[i].record,k=r&&r.dateISO&&r.t?r.dateISO+"|"+r.t:"id|"+(r&&r.id);
+        if(seen[k])continue;seen[k]=true;kept.unshift(j[i]);
+      }
+      j=kept.slice(-400);
+    }
+    localStorage.setItem("liftlog-journal-v1",JSON.stringify(j));
+    /* Read it back: a save only counts if this phone really kept it. */
+    var back=JSON.parse(localStorage.getItem("liftlog-journal-v1")||"[]");
+    return Array.isArray(back)&&back.length===j.length&&back[back.length-1]&&back[back.length-1].at===entry.at;
+  }catch(e){return false;}
+}
+function journalDeletion(record,revAt){
+  if(!record)return false;
+  var rec=JSON.parse(JSON.stringify(record));
+  rec.revAt=Number(revAt)||revOf(rec)||Date.now();
+  return journalWorkout(rec,true);
 }
 function readLocal(){
   if(!localAvailable)return null;
@@ -956,6 +984,18 @@ function mergeWorkoutRecords(a,b){
   /* Newer copy wins whole (b is the current/local copy at every call
      site, so it also wins an exact revision tie). Only two copies with
      no revision at all fall through to the old union below. */
+  var setsA=histSets({ex:a.ex||[]}),setsB=histSets({ex:b.ex||[]});
+  /* An empty record is never a workout: without a deletion tombstone
+     (checked by the callers) it cannot erase sets, however new it is.
+     A finished copy also beats an in-progress copy of the same
+     revision — the stale in-progress snapshot left in the local cache
+     at Finish must not un-finish the day. */
+  if(setsA===0&&setsB>0)return authoritativeWorkout(b,a);
+  if(setsB===0&&setsA>0)return authoritativeWorkout(a,b);
+  if(revOf(a)===revOf(b)&&a.status!==b.status){
+    if(a.status==="finished"&&setsA>=setsB)return authoritativeWorkout(a,b);
+    if(b.status==="finished"&&setsB>=setsA)return authoritativeWorkout(b,a);
+  }
   if(revOf(a)||revOf(b)){
     var newer=revOf(a)>revOf(b)?a:b,older=newer===a?b:a;
     var nSets=(newer.ex||[]).reduce(function(n,e){return n+((e&&e[1])||[]).length;},0);
@@ -1047,7 +1087,7 @@ function writeLocal(){
   if(!localAvailable)return false;
   try{
     var data={workouts:HISTORY,cardio:CARDIO_HISTORY,bodyWeights:BODY_WEIGHTS,phase:phaseState,
-      inProgress:state.workout?workoutRecordFromState(state.workout.status||"in-progress"):null,
+      inProgress:(state.workout&&state.workout.status!=="finished")?workoutRecordFromState("in-progress"):null,
       deletedWorkoutIds:deletedWorkoutIds,deletedWorkouts:deletedWorkouts,removedAddedEx:removedAddedEx,phaseDirtyLocal:phaseDirtyLocal};
     localStorage.setItem(LOCAL_KEY,JSON.stringify(data));
     return true;
@@ -1138,7 +1178,7 @@ function mergeById(localList,fbList){
   return {merged:merged,toPush:toPush};
 }
 function mergeLocalWithFirebase(data){
-  var localWorkouts=localWorkoutList({workouts:HISTORY,inProgress:state.workout?workoutRecordFromState(state.workout.status||"in-progress"):null});
+  var localWorkouts=localWorkoutList({workouts:HISTORY,inProgress:(state.workout&&state.workout.status!=="finished")?workoutRecordFromState("in-progress"):null});
   var w=mergeWorkoutLists(localWorkouts,data.workouts||[]);
   var c=mergeById(CARDIO_HISTORY,data.cardio||[]);
   var b=mergeById(BODY_WEIGHTS,data.bodyWeights||[]);
@@ -1161,12 +1201,14 @@ function pushWorkoutToFirebase(rec){
   return ref.set(workoutDocData(rec)).then(function(){state.sync="ready";}).catch(function(err){console.error("Lift Log workout sync failed",err);});
 }
 function pushCardioToFirebase(rec){
+  if(saveBlocked())return Promise.resolve();
   if(!firebaseDb||!firebaseUid)return Promise.resolve();
   var ref=rec.id?userRef().collection("cardio").doc(rec.id):userRef().collection("cardio").doc();
   rec.id=ref.id;
   return ref.set(cardioDocData(rec)).catch(function(err){console.error("Lift Log cardio sync failed",err);});
 }
 function pushBodyWeightToFirebase(rec){
+  if(saveBlocked())return Promise.resolve();
   if(!firebaseDb||!firebaseUid)return Promise.resolve();
   var ref=rec.id?userRef().collection("bodyWeights").doc(rec.id):userRef().collection("bodyWeights").doc();
   rec.id=ref.id;
@@ -1193,6 +1235,63 @@ function syncLocalToFirebase(merged){
   });
   return chain.catch(function(err){console.error("Lift Log sync failed",err);});
 }
+/* Journal replay (Dec 11 prevention). The journal used to be written
+   but never read, so a missing/stale cache, a slow or failed Firebase
+   load, or an empty/partial cloud copy could leave a finished workout
+   invisible even though this phone had every set. Now the latest
+   journal entry for each workout is replayed on load and again after
+   the Firebase merge. The latest entry is the truth for this phone:
+   a set deletion or edit is a newer stamped record and stays, a
+   journaled deletion (or an empty record after the last set was
+   removed) stays deleted, and a deletion tombstone in the cache
+   still wins over an older save. Merging (not blind replacing) means
+   a genuinely newer edit that saw the journal copy is kept, while a
+   blind partial or empty copy can never shrink it. Returns records
+   Firebase may still need. */
+function replayJournal(){
+  var j=[];
+  try{j=JSON.parse(localStorage.getItem("liftlog-journal-v1")||"[]");}catch(e){j=[];}
+  if(!Array.isArray(j)||!j.length)return [];
+  var latest={},order=[];
+  j.forEach(function(entry){
+    var rec=entry&&entry.record;
+    if(!rec||(!rec.id&&!(rec.dateISO&&rec.t)))return;
+    var key=(rec.dateISO&&rec.t)?rec.dateISO+"|"+rec.t:"id|"+rec.id;
+    if(latest[key]===undefined)order.push(key);
+    latest[key]=entry; /* append order: the last save/delete wins */
+  });
+  var changed=[];
+  order.forEach(function(key){
+    var entry=latest[key],rec=JSON.parse(JSON.stringify(entry.record));
+    var sets=histSets({ex:rec.ex||[]});
+    var idx=-1;
+    HISTORY.forEach(function(w,i){
+      if(idx>=0)return;
+      if(rec.id&&w.id===rec.id)idx=i;
+      else if(rec.dateISO&&rec.t&&w.dateISO===rec.dateISO&&w.t===rec.t)idx=i;
+    });
+    if(entry.deleted||sets===0){
+      /* Intentional deletion on this phone. Keep it deleted unless a
+         strictly newer workout copy exists (re-logged since). */
+      if(idx>=0&&revOf(HISTORY[idx])>revOf(rec))return;
+      var gone=idx>=0?HISTORY[idx]:rec;
+      addDeletedWorkout({id:gone.id||rec.id||null,dateISO:gone.dateISO||rec.dateISO,t:gone.t||rec.t},
+        revOf(rec)||entry.at||Date.now(),idx>=0?revOf(HISTORY[idx]):(rec.baseRev!==undefined?rec.baseRev:revOf(rec)));
+      if(idx>=0)HISTORY.splice(idx,1);
+      return;
+    }
+    if(deletedWorkouts.some(function(t){return deletedWorkoutMatches(t,rec)&&
+        (t.baseRev!==undefined?(Number(t.baseRev)||0)>=revOf(rec):(Number(t.revAt)||0)>=revOf(rec));}))return;
+    /* A stale queued cloud-delete id with no tombstone cannot hide a
+       workout this phone saved after it. */
+    if(rec.id)deletedWorkoutIds=deletedWorkoutIds.filter(function(id){return id!==rec.id;});
+    if(idx<0){HISTORY.unshift(rec);changed.push(rec);return;}
+    var merged=mergeWorkoutRecords(HISTORY[idx],rec);
+    if(JSON.stringify(merged)!==JSON.stringify(HISTORY[idx])){HISTORY[idx]=merged;changed.push(merged);}
+  });
+  sortNewestFirst(HISTORY);
+  return changed;
+}
 /* Prefer the copy on this phone over the seed history: the seed is only a
    starting point, but the local copy holds his real logged workouts. */
 (function(){
@@ -1209,6 +1308,7 @@ function syncLocalToFirebase(merged){
     if(d.phaseDirtyLocal)phaseDirtyLocal=true;
     sortNewestFirst(HISTORY);sortNewestFirst(CARDIO_HISTORY);sortNewestFirst(BODY_WEIGHTS);
   }
+  replayJournal(); /* sets this phone saved show even if the cache lost them */
   migrateDec9Workout(); /* Home Screen copy only; sync pushes it up */
   restoreDec11Workout(); /* one-time Dec 11 restore; sync pushes it up */
   writeLocal();
@@ -1569,7 +1669,7 @@ function render(){
   app.innerHTML=copyGuardHtml()+app.innerHTML;
   bind();
   var ca=document.getElementById("copy-approve");
-  if(ca)ca.onclick=function(){try{localStorage.setItem("liftlog-approved-uid",knownUid);}catch(e){}render();};
+  if(ca)ca.onclick=function(){try{localStorage.setItem("liftlog-approved-uid",knownUid);}catch(e){}render();state.sync="connecting";initFirebase();};
   saveSpot();
 }
 function noticeHtml(){
@@ -1681,7 +1781,7 @@ function planHtml(){
     h+='<section class="card resume-card"><h2>Workout in progress</h2>'+
     '<p style="margin:4px 0 0"><b>'+esc(prog.t)+'</b>'+(isToday?"":" <span class='mute'>· "+esc(prog.d)+"</span>")+'</p>'+
     '<p class="mute small" style="margin:4px 0 0">'+done+(target?" of "+target:"")+' sets · your sets are saved</p>'+
-    '<button class="btn resume-btn" id="resume">Resume</button></section>';
+    (saveBlocked()?blockedSaveHtml():'<button class="btn resume-btn" id="resume">Resume</button>')+'</section>';
   }
   h+='<div class="strip" role="group" aria-label="Choose a day">';
   for(var i=0;i<7;i++){
@@ -1705,8 +1805,8 @@ function planHtml(){
       h+=doneMessageHtml(plan,doneSel)+
       '<button class="btn ghost wide" id="view-edit">✓ View / edit</button></section>';
     }else{
-      h+='<button class="btn wide" id="start">Start workout</button>'+
-      '<button class="btn ghost wide" id="make-rest">Make it a rest day</button></section>';
+      h+=(saveBlocked()?blockedSaveHtml():'<button class="btn wide" id="start">Start workout</button>'+
+      '<button class="btn ghost wide" id="make-rest">Make it a rest day</button>')+'</section>';
     }
     plan.groups.forEach(function(g,gi){
       var gkey=state.selected+":"+gi, gopen=!!state.openGroups[gkey];
@@ -2086,7 +2186,9 @@ function saveViewing(){
   var foundNow=false;
   HISTORY=HISTORY.map(function(w){if(w.id===record.id){foundNow=true;return record;}return w;});
   if(!foundNow)HISTORY.unshift(record);
-  sortNewestFirst(HISTORY);writeLocal();journalWorkout(record);
+  sortNewestFirst(HISTORY);
+  var cacheOk=writeLocal(),journalOk=journalWorkout(record);
+  if(!cacheOk&&!journalOk){toast("Could not save on this phone. Keep Lift Log open and try again.");return Promise.resolve();}
   function run(){
     var found=false;
     HISTORY=HISTORY.map(function(w){if(w.id===record.id){found=true;return record;}return w;});
@@ -3393,6 +3495,7 @@ function bind(){
   });
   var start=document.getElementById("start");
   if(start)start.onclick=function(){
+    if(saveBlocked()){toast("Wrong copy of Lift Log — open your Home Screen icon.");render();return;}
     var plan=currentWeek()[planIndex(state.selected)], exs=[];
     plan.groups.forEach(function(g){g.exercises.forEach(function(ex){
       exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,main:!!ex.main,muscle:g.muscle,logged:[]});
@@ -3410,7 +3513,7 @@ function bind(){
     if(prior)toast("Picked up where you left off — your sets are saved");
   };
   var rw=document.getElementById("resume");
-  if(rw)rw.onclick=function(){var w=inProgressWorkout();if(w)resumeWorkout(w);};
+  if(rw)rw.onclick=function(){if(saveBlocked()){toast("Wrong copy of Lift Log — open your Home Screen icon.");render();return;}var w=inProgressWorkout();if(w)resumeWorkout(w);};
   var mr=document.getElementById("make-rest");
   if(mr)mr.onclick=function(){if(state.restDays.indexOf(state.selected)<0)state.restDays.push(state.selected);toast("Rest day set");render();};
   var ur=document.getElementById("undo-rest");
@@ -3425,13 +3528,13 @@ function bind(){
   if(vd)vd.onclick=function(){state.viewing=null;render();};
   var vdel=document.getElementById("view-delete");
   if(vdel)vdel.onclick=function(){
-    if(!state.viewing)return;
+    if(!state.viewing||saveBlocked()){if(saveBlocked())toast("Wrong copy of Lift Log — nothing was saved here.");return;}
     if(!confirm("Delete this workout? This can't be undone."))return;
     var v=state.viewing, id=v.id||null;
     state.viewing=null;state.tab="plan";render();window.scrollTo(0,0);
     toast("Workout deleted");
     if(!id){
-      addDeletedWorkout(v,Math.max(Date.now(),revOf(v)+1));
+      var delRev=Math.max(Date.now(),revOf(v)+1);journalDeletion(v,delRev);addDeletedWorkout(v,delRev);
       HISTORY=HISTORY.filter(function(w){return !(w.dateISO===v.dateISO&&w.t===v.t);});
       writeLocal();render();return;
     }
@@ -3497,7 +3600,7 @@ function bind(){
         state.viewing=null;state.tab="plan";render();window.scrollTo(0,0);
         toast("Workout removed");
         if(!id){
-          addDeletedWorkout(v,Math.max(Date.now(),revOf(v)+1));
+          var delRev=Math.max(Date.now(),revOf(v)+1);journalDeletion(v,delRev);addDeletedWorkout(v,delRev);
           HISTORY=HISTORY.filter(function(w){return !(w.dateISO===v.dateISO&&w.t===v.t);});
           writeLocal();render();return;
         }
@@ -3604,6 +3707,7 @@ function bind(){
   if(fb)fb.onclick=function(){state.showForm=!state.showForm;render();};
   var ls=document.getElementById("log-set");
   if(ls)ls.onclick=function(){
+    if(saveBlocked()){toast("Wrong copy of Lift Log — nothing was saved here.");return;}
     var w=document.getElementById("in-w").value, r=document.getElementById("in-r").value;
     if(w===""||r===""){toast("Add weight and reps first");return;}
     var loggedEx=state.workout.exercises[state.openEx];
@@ -3657,6 +3761,7 @@ function bind(){
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-del]"),function(b){
     b.onclick=function(){
+      if(saveBlocked()){toast("Wrong copy of Lift Log — nothing was saved here.");return;}
       state.workout.exercises[state.openEx].logged.splice(Number(b.getAttribute("data-del")),1);render();
       writeLocal();
       queueWorkoutSave("in-progress").then(function(){toast(state.sync==="local"?"Set removed and saved on this phone":"Set removed and saved");})
@@ -3675,6 +3780,7 @@ function bind(){
   });
   var fin=document.getElementById("finish");
   if(fin)fin.onclick=function(){
+    if(saveBlocked()){toast("Wrong copy of Lift Log — nothing was saved here.");return;}
     if(saving.workout)return;
     var total=0;
     state.workout.exercises.forEach(function(ex){total+=ex.logged.length;});
@@ -3691,7 +3797,7 @@ function bind(){
     queueWorkoutSave("finished").then(function(){
       saving.workout=false;skipRest();clearKeepAwake();
       state.justFinished=state.workout?{id:state.workout.id||null,dateISO:state.workout.dateISO,title:state.workout.title}:null;
-      state.workout=null;state.tab="cardio";toast(state.sync==="local"?"Workout saved on this phone. Great job!":"Workout saved. Great job!");render();window.scrollTo(0,0);
+      state.workout=null;writeLocal();state.tab="cardio";toast(state.sync==="local"?"Workout saved on this phone. Great job!":"Workout saved. Great job!");render();window.scrollTo(0,0);
     }).catch(function(err){
       saving.workout=false;fin.disabled=false;fin.textContent="Finish workout";state.sync=localAvailable?"local":"error";
       console.error("Lift Log workout save failed",err);
@@ -4087,6 +4193,7 @@ function writeSeed(){
   return batch.commit();
 }
 function seedFirestoreIfNeeded(){
+  if(saveBlocked())return Promise.resolve(false); /* wrong/new copy: look only, no cloud writes */
   return userRef().collection("meta").doc("state").get().then(function(snap){
     var data=snap.exists?snap.data():null;
     if(data&&data.seededV1)return false;
@@ -4158,6 +4265,9 @@ function initFirebase(){
        version of each workout, then push the local-only changes up. */
     var merged=mergeLocalWithFirebase(data);
     HISTORY=merged.workouts;
+    replayJournal().forEach(function(rec){
+      if(!merged.workoutsToPush.some(function(x){return x===rec||(rec.id&&x.id===rec.id);}))merged.workoutsToPush.push(rec);
+    });
     var migrated=migrateDec9Workout();
     if(migrated)merged.workoutsToPush.push(migrated);
     var restored11=restoreDec11Workout();
@@ -4194,6 +4304,7 @@ function waitForFirebase(){
   return historyWait.then(function(){return firebaseAuthReady;});
 }
 function saveWorkoutRecord(record){
+  if(saveBlocked())return Promise.reject(blockedError());
   /* Local-first: the record is safe on this phone even if Firebase is
      down. The Firebase write follows; if it fails, the sync state goes
      to "local" and the record is pushed up on the next reconnect. */
@@ -4218,8 +4329,10 @@ function deleteWorkoutRecord(id){
   if(saveBlocked())return Promise.reject(blockedError());
   var gone=null;
   HISTORY.forEach(function(w){if(w.id===id)gone=w;});
-  if(gone)addDeletedWorkout(gone,Math.max(Date.now(),revOf(gone)+1));
-  else if(!deletedWorkouts.some(function(t){return t.id===id;}))addDeletedWorkout({id:id},Date.now());
+  var delRev=gone?Math.max(Date.now(),revOf(gone)+1):Date.now();
+  journalDeletion(gone||{id:id},delRev); /* replay must never resurrect it */
+  if(gone)addDeletedWorkout(gone,delRev);
+  else if(!deletedWorkouts.some(function(t){return t.id===id;}))addDeletedWorkout({id:id},delRev);
   HISTORY=HISTORY.filter(function(w){return w.id!==id;});
   if(deletedWorkoutIds.indexOf(id)<0)deletedWorkoutIds.push(id);
   writeLocal();
@@ -4255,14 +4368,17 @@ function queueWorkoutSave(status){
   if(saveBlocked())return Promise.reject(blockedError());
   var record=workoutRecordFromState(status);
   stampWorkoutRev(record);
-  if(state.workout)state.workout.revAt=record.revAt;
-  journalWorkout(record);
+  if(state.workout){state.workout.revAt=record.revAt;state.workout.status=status;}
+  var journalOk=journalWorkout(record);
   /* Apply on this phone synchronously: a deleted set is gone from
      HISTORY and localStorage before any queued/Firebase write, so an
      immediate close or a failed sync cannot resurrect it. */
-  if(record.ex.length){clearDeletedWorkoutFor(record);upsertWorkoutLocal(record);writeLocal();}
-  else{removeWorkoutLocal(record);writeLocal();}
+  var cacheOk;
+  if(record.ex.length){clearDeletedWorkoutFor(record);upsertWorkoutLocal(record);cacheOk=writeLocal();}
+  else{removeWorkoutLocal(record);cacheOk=writeLocal();}
+  if(!journalOk&&!cacheOk)return Promise.reject(new Error("This phone could not store the workout"));
   function run(){
+    if(saveBlocked()){state.sync="local";return Promise.resolve();} /* account changed mid-save: sets stay on this phone, never pushed to the wrong account */
     if(!record.ex.length){
       /* Nothing logged: drop the local copy (and the cloud copy, if it
          was saved before and Firebase is reachable). */
