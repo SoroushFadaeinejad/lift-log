@@ -834,6 +834,82 @@ function migrateDec9Workout(){
   sortNewestFirst(HISTORY);
   return rec;
 }
+/* One-time restore (Dec 11 evening): Soroush finished Glutes and legs
+   (30 sets, doc hOZP9IN3vlmk3hmX3GfJ in the Home Screen account), but
+   the copy he opened at 5:30pm showed Dec 6-10 done and Dec 11 not
+   done. The screenshot is scrolled past the header/guard, and both
+   known accounts have Dec 10, so it does not prove which copy that
+   was: the browser account never had Dec 11, and a Home Screen local
+   cache without Dec 11 plus a slow/failed Firebase load (or a local
+   tombstone/merge hiding it) looks exactly the same. So restore the
+   exact stored workout once in either known account, or in a copy
+   carrying his real Dec 10 Chest and back workout (an auth reset
+   keeping local history); a fresh seeded copy gets nothing. The
+   wrong-copy guard is unchanged: saving there is still off, this only
+   makes the already-logged day visible. A local marker makes it
+   one-time across opens, so a later edit or intentional deletion is
+   never undone; within the first open it stays armed so the Firebase
+   merge that follows cannot hide it again. Pre-fix tombstones and
+   removed-exercise keys for this one workout are cleared, nothing
+   else is touched. */
+var RESTORED_DEC11={id:"hOZP9IN3vlmk3hmX3GfJ",d:"Fri Dec 11, 2026",dateISO:"2026-12-11",
+  sortAt:1797015600000,t:"Glutes and legs",source:"app",status:"finished",
+  ex:[["Bulgarian Split Squat",[[22.5,10],[22.5,10],[22.5,10],[22.5,10]]],
+      ["Barbell Hip Thrust",[[160,12],[160,12],[160,12],[160,12]]],
+      ["Hip Abduction Machine",[[145,15],[145,15],[145,15],[145,15]]],
+      ["Step-Up",[[25,10],[25,10],[25,10]]],
+      ["Hack Squat",[[90,10],[90,10],[90,10],[90,10]]],
+      ["Leg Extension",[[115,13],[130,12],[130,12],[145,12]]],
+      ["Lying Leg Curl",[[130,12],[145,12],[145,12]]],
+      ["Seated Calf Raise",[[90,15],[90,15],[90,15],[90,15]]]]};
+var dec11RestoreArmed=false;
+function dec11RestoreEligible(){
+  if(knownUid===MAIN_UID||knownUid===WRONG_UID)return true;
+  return HISTORY.some(function(w){
+    return w.dateISO==="2026-12-10"&&w.t==="Chest and back"&&w.status==="finished"&&histSets(w)>=20;
+  });
+}
+function restoreDec11Workout(){
+  if(!dec11RestoreEligible())return null;
+  if(!dec11RestoreArmed){
+    var done="";try{done=localStorage.getItem("liftlog-dec11-restore-v1")||"";}catch(e){}
+    if(done)return null; /* already restored once: later edits/deletes win */
+    try{localStorage.setItem("liftlog-dec11-restore-v1","1");}catch(e){}
+    dec11RestoreArmed=true;
+  }
+  /* Only this workout's pre-fix tombstones / removed-exercise keys. */
+  var clearedIds=[RESTORED_DEC11.id];
+  deletedWorkouts=deletedWorkouts.filter(function(t){
+    var mine=t.id===RESTORED_DEC11.id||(t.dateISO===RESTORED_DEC11.dateISO&&t.t===RESTORED_DEC11.t);
+    if(mine&&t.id)clearedIds.push(t.id);
+    return !mine;
+  });
+  deletedWorkoutIds=deletedWorkoutIds.filter(function(id){return clearedIds.indexOf(id)<0;});
+  removedAddedEx=removedAddedEx.filter(function(k){
+    return k.indexOf(RESTORED_DEC11.dateISO+"|"+RESTORED_DEC11.t+"|")!==0;
+  });
+  var target=null;
+  for(var i=0;i<HISTORY.length;i++){
+    var w=HISTORY[i];
+    if(w.dateISO===RESTORED_DEC11.dateISO&&w.t===RESTORED_DEC11.t&&w.status==="finished"&&histSets(w)>=30)return null;
+    if(w.id===RESTORED_DEC11.id)target=w;
+    else if(!target&&w.dateISO===RESTORED_DEC11.dateISO&&w.t===RESTORED_DEC11.t)target=w;
+    else if(target&&target.id!==RESTORED_DEC11.id&&w.dateISO===RESTORED_DEC11.dateISO&&w.t===RESTORED_DEC11.t&&histSets(w)>histSets(target))target=w;
+  }
+  var rec=JSON.parse(JSON.stringify(RESTORED_DEC11));
+  if(target){
+    if(target.id)rec.id=target.id;
+    if(target.sortAt)rec.sortAt=target.sortAt;
+    HISTORY=HISTORY.filter(function(w){
+      return w!==target&&!(w.dateISO===rec.dateISO&&w.t===rec.t&&histSets(w)===0);
+    });
+  }
+  rec.revAt=Math.max(Date.now(),revOf(target)+1);
+  rec.baseRev=rec.revAt; /* wins a stale/partial cloud copy in the merge */
+  HISTORY.unshift(rec);
+  sortNewestFirst(HISTORY);
+  return rec;
+}
 function stampWorkoutRev(record){
   /* Strictly newer than every copy this phone knows (its own, HISTORY,
      and any deletion tombstone), even for two taps in the same
@@ -1134,6 +1210,7 @@ function syncLocalToFirebase(merged){
     sortNewestFirst(HISTORY);sortNewestFirst(CARDIO_HISTORY);sortNewestFirst(BODY_WEIGHTS);
   }
   migrateDec9Workout(); /* Home Screen copy only; sync pushes it up */
+  restoreDec11Workout(); /* one-time Dec 11 restore; sync pushes it up */
   writeLocal();
 })();
 function restFor(ex){
@@ -4083,6 +4160,8 @@ function initFirebase(){
     HISTORY=merged.workouts;
     var migrated=migrateDec9Workout();
     if(migrated)merged.workoutsToPush.push(migrated);
+    var restored11=restoreDec11Workout();
+    if(restored11)merged.workoutsToPush.push(restored11);
     CARDIO_HISTORY=merged.cardio;
     BODY_WEIGHTS=merged.bodyWeights;
     if(data.phase&&data.phase.number){
