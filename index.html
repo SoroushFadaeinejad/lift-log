@@ -122,12 +122,17 @@ input,select{width:100%;font:600 18px Barlow,system-ui,sans-serif;min-height:54p
 input:focus,select:focus{border-color:var(--acc);outline:none}
 .log{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end;margin-top:14px}
 .log>.btn{grid-column:1/-1;min-height:58px;font-size:18px}
-.weight-log{grid-template-columns:104px minmax(0,1.15fr) minmax(70px,.75fr);gap:9px}
-.weight-log .weight-modes{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:7px;align-items:center}
-.weight-log .weight-modes .chip{min-height:42px;padding:6px 12px;font-size:14px}
-.weight-log .weight-modes .unit-chips{margin-left:auto;display:flex;gap:5px}
-.weight-badge{align-self:end;min-height:54px;display:flex;align-items:center;background:#2B2F36;color:#F2F3FB;border:1px solid #454B55;border-radius:12px;padding:6px 8px;font-size:12px;font-weight:700;line-height:1.25;white-space:pre-line}
-@media(max-width:360px){.weight-log{grid-template-columns:96px minmax(0,1fr) 66px;gap:7px}.weight-badge{font-size:11px;padding:5px 6px}}
+/* Weight logging, like Soroush's Claude screenshots: weight + reps +
+   Log set in one row, live conversion text below, -/+ heavier, then
+   Rest after each set. Mode and lb/kg live inside Weight setup. */
+.weight-log{grid-template-columns:minmax(0,1fr) minmax(0,.85fr) auto;gap:10px}
+.log.weight-log>.btn{grid-column:auto;min-height:54px;font-size:17px;padding:6px 16px;white-space:nowrap}
+.weight-live{margin:8px 0 0;line-height:1.5}
+.weight-live:empty{display:none}
+.weight-steps{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.rest-after{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.rest-after b{min-width:42px;text-align:center;font-variant-numeric:tabular-nums}
+@media(max-width:360px){.weight-log{gap:7px}.log.weight-log>.btn{padding:6px 11px;font-size:16px}.rest-after{gap:6px}}
 .sets{list-style:none;margin:10px 0 0;padding:0}
 .sets li{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
 .sets li span{color:var(--mute);width:54px;font-size:14px;flex:none}
@@ -1998,7 +2003,6 @@ function workoutHtml(){
     }
     if(state.openEx===i){
       if(CUES[ex.name])h+='<p style="margin-top:0">'+esc(CUES[ex.name])+"</p>";
-      h+='<p class="small mute rest-line">'+esc(restLabelFor(ex))+"</p>";
       if(imgs.length){
         h+='<button class="chip" id="form-btn">'+(state.showForm?"Hide form":"Show form")+"</button>";
         if(state.showForm)h+='<div class="imgs">'+imgs.map(function(f){return '<img src="'+FORM_IMG[f]+'" alt="'+esc(ex.name)+' form" loading="lazy" />';}).join("")+"</div>";
@@ -2022,19 +2026,15 @@ function workoutHtml(){
         h+='<p class="tip" style="margin-top:6px">'+esc(lastSessionTip(ex,{sets:disp}))+"</p>";
         if(suggestionApplied)h+='<p class="small mute" style="margin:4px 0 0">Trainer suggestion filled in: '+esc(weightText(suggestion.weight,eq))+'. You can change it.</p>';
       }
-      var wLabel=eq.mode==="side"?"Weight / side":(eq.equip==="dumbbells"&&eq.mode==="each"?"Each dumbbell":"Total weight");
-      var modeChips="";
-      if(eq.equip==="dumbbells"&&(eq.count||2)===2)modeChips='<button class="chip'+(eq.mode==="each"?" sel":"")+'" data-wmode="each" type="button">Each</button><button class="chip'+(eq.mode==="total"?" sel":"")+'" data-wmode="total" type="button">Total</button>';
-      else if(eq.equip!=="dumbbells")modeChips='<button class="chip'+(eq.mode==="side"?" sel":"")+'" data-wmode="side" type="button">Per side</button><button class="chip'+(eq.mode==="total"?" sel":"")+'" data-wmode="total" type="button">Total</button>';
-      else modeChips='<span class="small mute">Total · 1 dumbbell</span>';
       var step=weightUnit==="kg"?2.5:5;
-      h+='<div class="log weight-log"><div class="weight-modes">'+modeChips+
-      '<span class="unit-chips"><button class="chip'+(weightUnit==="lb"?" sel":"")+'" data-wunit="lb" type="button">lb</button><button class="chip'+(weightUnit==="kg"?" sel":"")+'" data-wunit="kg" type="button">kg</button></span></div>'+
-      '<div class="weight-badge" id="ws-badge" aria-live="polite">'+esc(canonicalPrefill===""?"—":weightBadgeText(canonicalPrefill,eq))+'</div>'+
-      '<label>'+wLabel+' ('+weightUnit+')<input aria-label="Weight" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" data-rendered="'+esc(prefill)+'" data-canonical="'+esc(canonicalPrefill)+'" placeholder="0" /></label>'+
+      var stepSuffix=(eq.equip==="dumbbells"&&eq.mode==="each")?" per dumbbell":(eq.mode==="side"?" per side":"");
+      h+='<div class="log weight-log">'+
+      '<label>'+esc(weightInputLabel(eq))+'<input aria-label="Weight" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" data-rendered="'+esc(prefill)+'" data-canonical="'+esc(canonicalPrefill)+'" placeholder="0" /></label>'+
       '<label>Reps<input aria-label="Reps" id="in-r" inputmode="numeric" type="number" min="0" step="1" value="'+ex.reps+'" /></label>'+
-      '<div class="chips" style="grid-column:1/-1"><button class="chip" id="w-minus" type="button">− '+step+' '+weightUnit+'</button><button class="chip" id="w-plus" type="button">+ '+step+' '+weightUnit+'</button></div>'+
-      '<button class="btn" id="log-set">Log set</button></div>';
+      '<button class="btn" id="log-set">Log set</button></div>'+
+      '<p class="small mute weight-live" id="ws-live" aria-live="polite">'+(canonicalPrefill===""?"":weightLiveHtml(canonicalPrefill,eq))+'</p>'+
+      '<div class="weight-steps"><button class="chip" id="w-minus" type="button">− '+step+stepSuffix+'</button><button class="chip" id="w-plus" type="button">+ '+step+stepSuffix+' heavier</button></div>'+
+      '<div class="rest-after"><span class="mute small">Rest after each set</span><button class="chip" data-restdef="-15" type="button">−15s</button><b>'+fmtT(restFor(ex))+'</b><button class="chip" data-restdef="15" type="button">+15s</button></div>';
       if(eq.equip==="barbell"){
         h+='<div style="margin-top:12px"><button class="chip" id="plates-toggle" type="button" aria-expanded="'+(state.showPlates?"true":"false")+'">'+(state.showPlates?"Hide plates ▾":"Show plates ▸")+'</button>'+
         (state.showPlates?'<div id="plates-body">'+platesHtml(Number(canonicalPrefill)||0,eq)+'</div>':"")+'</div>';
@@ -2047,6 +2047,7 @@ function workoutHtml(){
       '<button class="chip'+(eq.equip==="dumbbells"?" sel":"")+'" data-equip="dumbbells" type="button">Dumbbells</button>'+
       '<button class="chip'+(eq.equip==="machine"?" sel":"")+'" data-equip="machine" type="button">Machine or other</button>'+
       '</div>'+
+      weightModeSetupHtml(eq)+
       (eq.equip==="dumbbells"?'<p class="small mute" style="margin:10px 0 6px">Dumbbells in use</p>'+
       '<div class="chips">'+
       '<button class="chip'+((eq.count||2)===2?" sel":"")+'" data-count="2" type="button">2 dumbbells</button>'+
@@ -2055,6 +2056,7 @@ function workoutHtml(){
       (eq.equip==="barbell"?'<p class="small mute" style="margin:10px 0 6px">Bar weight</p><div class="chips">'+
       [45,35,25,15].map(function(b){return '<button class="chip'+(eq.barLb===b?" sel":"")+'" data-bar="'+b+'" type="button">'+esc(unitText(b))+'</button>';}).join("")+
       '</div><div class="log" style="margin-top:8px"><label>Custom bar ('+weightUnit+')<input id="bar-custom" inputmode="decimal" type="number" min="0" step="any" value="'+esc(Math.round(toDisplayWeight(eq.barLb)*10)/10)+'" /></label><label>&nbsp;<button class="btn" id="bar-set" type="button" style="width:100%">Set bar</button></label></div>':"")+
+      '<p class="small mute" style="margin:10px 0 6px">Units</p><div class="chips"><button class="chip'+(weightUnit==="lb"?" sel":"")+'" data-wunit="lb" type="button">lb</button><button class="chip'+(weightUnit==="kg"?" sel":"")+'" data-wunit="kg" type="button">kg</button></div>'+
       '</div>':"")+
       '</div></section>';
     }
@@ -2520,20 +2522,38 @@ function weightText(w,eq){
   if(eq.mode==="side")return unitText(w)+" total ("+unitText(w/2)+" per side)";
   return unitText(w)+" total";
 }
-function weightBadgeText(w,eq){
+/* Screenshot wording for the weight box. Canonical pounds stay the
+   same underneath: dumbbells = each dumbbell, barbell/machine = total. */
+function weightInputLabel(eq){
+  var l;
+  if(eq.equip==="dumbbells")l=(eq.count||2)===1?"Weight, 1 dumbbell":(eq.mode==="total"?"Total weight":"Weight per dumbbell");
+  else if(eq.equip==="barbell")l=eq.mode==="side"?"Weight per side":"Total weight, bar included";
+  else l=eq.mode==="side"?"Weight per side":"Weight";
+  return l+" ("+weightUnit+")";
+}
+function weightLiveHtml(w,eq){
   w=Number(w)||0;
-  if(w<=0)return "0 "+weightUnit+"\ntotal";
-  if(eq.equip==="barbell"){
-    if(w<eq.barLb)return unitText(w)+" total\nbar "+unitText(eq.barLb);
-    var side=(w-eq.barLb)/2;
-    return unitText(side)+" / side\n"+unitText(side*2)+" plates\n"+unitText(w)+" total";
-  }
   if(eq.equip==="dumbbells"){
-    if((eq.count||2)===1)return unitText(w)+" total\n1 dumbbell";
-    return unitText(w)+" each\n"+unitText(w*2)+" total";
+    if((eq.count||2)===1)return "<b>Total weight: "+unitText(w)+"</b> · 1 dumbbell";
+    return unitText(w)+" × 2 dumbbells<br><b>Total weight: "+unitText(w*2)+"</b>";
   }
-  if(eq.mode==="side")return unitText(w/2)+" / side\n"+unitText(w)+" total";
-  return unitText(w)+"\ntotal";
+  if(eq.equip==="barbell"){
+    if(w<eq.barLb)return "<b>Total weight: "+unitText(w)+"</b> (bar included, not added again)<br>Less than the "+unitText(eq.barLb)+" bar.";
+    var side=(w-eq.barLb)/2;
+    if(eq.mode==="side")return "Left side: "+unitText(side)+"<br>Right side: "+unitText(side)+"<br>Bar weight: "+unitText(eq.barLb)+"<br><b>Total weight: "+unitText(w)+"</b>";
+    return "<b>Total weight: "+unitText(w)+"</b> (bar included, not added again)<br>= "+unitText(side)+" per side + "+unitText(eq.barLb)+" bar";
+  }
+  if(eq.mode==="side")return unitText(w/2)+" per side<br><b>Total weight: "+unitText(w)+"</b>";
+  return "";
+}
+function weightModeSetupHtml(eq){
+  var opts=null;
+  if(eq.equip==="dumbbells"&&(eq.count||2)===2)opts=[["each","Per dumbbell"],["total","Total"]];
+  else if(eq.equip==="barbell")opts=[["side","Per side"],["total","Total, bar included"]];
+  else if(eq.equip==="machine")opts=[["side","Per side"],["total","Total weight"]];
+  if(!opts)return "";
+  return '<p class="small mute" style="margin:10px 0 6px">How I enter weight</p><div class="chips">'+
+    opts.map(function(o){return '<button class="chip'+(eq.mode===o[0]?" sel":"")+'" data-wmode="'+o[0]+'" type="button">'+o[1]+'</button>';}).join("")+'</div>';
 }
 function incrementText(eq){
   if(eq&&eq.equip==="barbell")return "+"+unitText(5)+" total ("+unitText(2.5)+" each side)";
@@ -2551,9 +2571,9 @@ function storedCanonical(w,eq,source){
   return w;
 }
 function wsSummary(eq){
-  if(eq.equip==="dumbbells")return "Dumbbells · "+(eq.mode==="total"?"total":"each")+" · "+(eq.count||2)+((eq.count||2)===1?" dumbbell":" dumbbells");
-  if(eq.equip==="barbell")return "Barbell · "+(eq.mode==="side"?"per side":"total")+" · "+unitText(eq.barLb)+" bar";
-  return "Machine or other · "+(eq.mode==="side"?"per side":"total");
+  if(eq.equip==="dumbbells")return "Dumbbells · "+(eq.mode==="total"?"total weight":"per dumbbell")+" · "+(eq.count||2)+((eq.count||2)===1?" dumbbell":" dumbbells");
+  if(eq.equip==="barbell")return "Barbell · "+(eq.mode==="side"?"weight per side":"total weight")+" · "+unitText(eq.barLb)+" bar";
+  return "Machine or other · "+(eq.mode==="side"?"weight per side":"total weight");
 }
 /* Plate diagram from the canonical total and this exercise's bar.
    Denominations follow the display unit; saved pounds do not change. */
@@ -3648,14 +3668,14 @@ function coachHtml(){
   (BODY_WEIGHTS.length?'<p class="small mute">Last saved: '+esc(unitText(BODY_WEIGHTS[0].lb))+" · "+esc(BODY_WEIGHTS[0].d)+"</p>":'<p class="small mute">No weight saved yet.</p>')+"</section>"+backupHtml()+"</div>";
   return h;
 }
-/* Keep the dark-gray conversion badge in step with the weight box. */
+/* Keep the live conversion text under the weight box in step. */
 function updateWsTotal(){
   var ex=state.workout&&state.openEx>=0?state.workout.exercises[state.openEx]:null;
   if(!ex)return;
   var eq=equipFor(ex.name);
   var inp=document.getElementById("in-w");
-  var t=document.getElementById("ws-badge");
-  if(t)t.textContent=(!inp||inp.value==="")?"—":weightBadgeText(currentCanonicalWeight(),eq);
+  var t=document.getElementById("ws-live");
+  if(t)t.innerHTML=(!inp||inp.value==="")?"":weightLiveHtml(currentCanonicalWeight(),eq);
   updatePlates();
 }
 /* Remove an added exercise from the current workout. Its sets are also
@@ -4025,6 +4045,14 @@ function bind(){
         state.sync=localAvailable?"local":"error";console.error("Lift Log set delete save failed",err);
         toast("Could not save that change — check your connection.");
       });
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-restdef]"),function(b){
+    b.onclick=function(){
+      var ex=state.workout&&state.openEx>=0?state.workout.exercises[state.openEx]:null;if(!ex)return;
+      var kept=currentCanonicalWeight();if(kept!=="")state.keepW=String(kept);
+      restBy[ex.name]=Math.max(15,restFor(ex)+(Number(b.getAttribute("data-restdef"))||0));saveRestBy();
+      render();
     };
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-rest]"),function(b){
