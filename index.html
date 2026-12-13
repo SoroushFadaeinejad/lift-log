@@ -2025,7 +2025,7 @@ function workoutHtml(){
         var pd=parseDateLabel(prev.date);
         h+='<p class="small mute" style="margin:12px 0 0">Last time, '+esc(MONTH_SHORT[pd.getMonth()]+" "+pd.getDate())+" ("+esc(daysAgoLabel(prev.date))+"): "+esc(disp.map(function(s){return setTextDb(s,eq);}).join(", "))+"</p>";
         h+='<p class="tip" style="margin-top:6px">'+esc(lastSessionTip(ex,{sets:disp}))+"</p>";
-        if(suggestionApplied&&suggestion.weight!==suggestion.working)h+='<p class="small mute" style="margin:4px 0 0">Trainer suggestion filled in: '+esc(weightText(suggestion.weight,eq))+'. You can change it.</p>';
+        if(suggestionApplied&&suggestion.weight!==suggestion.working)h+='<p class="small mute" style="margin:4px 0 0">'+(suggestion.weight>suggestion.working?"You earned it — try ":"Trainer suggestion filled in: ")+esc(weightText(suggestion.weight,eq))+(suggestion.weight>suggestion.working?", filled in":"")+'. You can change it.</p>';
       }
       h+='<div class="log weight-log">'+
       '<label>'+esc(weightInputLabel(eq))+'<input aria-label="Weight" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" data-rendered="'+esc(prefill)+'" data-canonical="'+esc(canonicalPrefill)+'" placeholder="0" /></label>'+
@@ -2648,11 +2648,16 @@ function updatePlates(){
    (Preacher 50,50,70x7 stays 50; Cable 42.5x12 x3 + 50x10 stays 42.5).
    Working weight = most-used weighted load, lighter on a tie, lower
    median when every load is different.
-   Feeling governs when tapped: Too easy + all planned reps = a little
-   heavier next time; Too easy without the reps or OK = same weight;
-   Heavy never increases (a little lighter if reps were missed).
-   No rating: heavier only after at least 3 straight successful
-   sessions at the same working weight spanning at least 14 days.
+   The app learns from his taps and encourages a small step up when
+   earned (Soroush, Dec 13, 2026: "i want the app learn and base on
+   my feedback encouraging me to take heavir"). Too easy + all planned
+   reps = +5 lb next time; Too easy without the reps = same weight,
+   finish the reps first; Heavy never increases (a little lighter if
+   reps were missed). OK or no rating = same weight normally, but OK
+   is not forever: after at least 3 straight successful OK/unrated
+   sessions at the same working weight spanning at least 14 days, it
+   encourages +5 lb. Heavy, missed reps, a short session, or a
+   different working weight breaks that streak.
    Successful = the first planned sets all reach the planned reps, so
    an extra set after the plan cannot spoil or inflate it. */
 function validFeeling(f){return f==="easy"||f==="ok"||f==="heavy"?f:"";}
@@ -2698,26 +2703,26 @@ function nextWeightFromSessions(sessions,plan){
   var ok=sessionSuccessful(last.sets,plan),f=validFeeling(last.feeling);
   if(f==="easy"&&ok)return {weight:w+5,working:w,reason:"easy",feeling:f,success:ok};
   if(f==="heavy")return {weight:ok?w:Math.max(5,w-5),working:w,reason:ok?"heavy":"heavy-missed",feeling:f,success:ok};
-  if(f)return {weight:w,working:w,reason:f==="easy"?"easy-missed":"ok",feeling:f,success:ok};
+  if(f==="easy")return {weight:w,working:w,reason:"easy-missed",feeling:f,success:ok};
   if(ok){
     var streak=[];
     for(var i=sessions.length-1;i>=0;i--){
-      var x=sessions[i];
-      if(validFeeling(x.feeling)||workingWeight(x.sets)!==w||!sessionSuccessful(x.sets,plan))break;
+      var x=sessions[i],xf=validFeeling(x.feeling);
+      if((xf&&xf!=="ok")||workingWeight(x.sets)!==w||!sessionSuccessful(x.sets,plan))break;
       streak.unshift(x);
     }
     var d1=isoToDate(streak[0].dateISO),d2=isoToDate(last.dateISO);
     var span=(d1&&d2)?Math.round((d2.getTime()-d1.getTime())/864e5):0;
-    if(streak.length>=3&&span>=14)return {weight:w+5,working:w,reason:"weeks",feeling:"",success:true,sessions:streak.length,span:span};
+    if(streak.length>=3&&span>=14)return {weight:w+5,working:w,reason:"weeks",feeling:f,success:true,sessions:streak.length,span:span};
   }
-  return {weight:w,working:w,reason:"keep",feeling:"",success:ok};
+  return {weight:w,working:w,reason:f==="ok"?"ok":"keep",feeling:f,success:ok};
 }
 function nextWeightFor(name,plan){
   plan=plan&&Number(plan.sets)?plan:(planExFor(canonName(name))||plan);
   return nextWeightFromSessions(exerciseSessions(name),plan);
 }
 function progressionRuleText(){
-  return "Keep the weight you changed to. Too easy with all planned reps goes a little heavier next time; OK stays; Heavy never goes up. No rating means heavier only after 3 good sessions at the same weight over at least 14 days.";
+  return "Keep the weight you changed to, and let your taps teach the app. Too easy with all planned reps: you earned a little heavier next time. OK or no rating: same weight, but after 3 good sessions at the same weight over at least 14 days you are ready for a little heavier. Heavy never goes up.";
 }
 function feelingHtml(ex){
   if(!ex||!ex.logged||!ex.logged.length)return "";
@@ -2772,8 +2777,8 @@ function lastSessionTip(ex,last,eq){
   if(!rec||!rec.working){
     return sessionSuccessful(last.sets,ex)?"All planned reps last time. Add weight if you can, or go for more reps.":"Stay bodyweight and get all "+ex.sets+" sets to "+ex.reps+" reps first.";
   }
-  if(rec.reason==="easy")return "Too easy last time, all reps done — go to "+weightText(rec.weight,eq)+".";
-  if(rec.reason==="weeks")return "You held "+weightText(rec.working,eq)+" for "+rec.sessions+" good sessions over "+rec.span+" days — try "+weightText(rec.weight,eq)+".";
+  if(rec.reason==="easy")return "You earned it — Too easy last time, all reps done. Try "+weightText(rec.weight,eq)+".";
+  if(rec.reason==="weeks")return rec.sessions+" good sessions at "+weightText(rec.working,eq)+" over "+rec.span+" days. You are ready — try "+weightText(rec.weight,eq)+".";
   if(rec.reason==="heavy-missed")return "Heavy last time and reps were missed — go a little lighter: "+weightText(rec.weight,eq)+".";
   if(rec.reason==="heavy")return "Heavy last time. Stay at "+weightText(rec.weight,eq)+". No increase.";
   if(rec.reason==="ok")return "OK last time. Stay at "+weightText(rec.weight,eq)+" and build clean reps.";
@@ -3069,7 +3074,7 @@ function answerTrainer(q){
       var e=le[i];
       var eq2=equipFor(e.name);
       var rec2=nextWeightFor(e.name);
-      var push=rec2&&rec2.weight>rec2.working?"A little heavier is earned.":"Keep the weight you changed to.";
+      var push=rec2&&rec2.weight>rec2.working?"You earned it — try a little heavier.":"Keep the weight you changed to.";
       return e.name+" — last time ("+e.date+"): "+e.sets.map(function(ss){return setTextDb(ss,eq2);}).join(", ")+". Next: "+nextText(e.sets,eq2,e.name)+". "+push;
     }
   }
@@ -3364,7 +3369,7 @@ function earnedCards(){
     if(!plan)return;
     var rec=nextWeightFor(cn,plan);
     if(!rec||!(rec.weight>rec.working))return;
-    out.push({name:cn,sets:plan.sets,reps:plan.reps,top:rec.working,next:rec.weight,reason:rec.reason,lo:Math.max(1,plan.reps-2),eq:equipFor(cn),sortAt:Number(last.sortAt)||0});
+    out.push({name:cn,sets:plan.sets,reps:plan.reps,top:rec.working,next:rec.weight,reason:rec.reason,sessions:rec.sessions||0,span:rec.span||0,lo:Math.max(1,plan.reps-2),eq:equipFor(cn),sortAt:Number(last.sortAt)||0});
   });
   out.sort(function(a,b){return b.sortAt-a.sortAt;});
   return out;
@@ -3375,7 +3380,7 @@ function muscleBalanceHtml(){
     earnedHtml+='<section class="card earned-card"><h2><button type="button" class="vehead" id="earned-toggle" aria-expanded="'+(state.earnedOpen?"true":"false")+'" aria-controls="earned-body"><b>You earned it</b><span>'+earned.length+' exercise'+(earned.length===1?"":"s")+'</span><span class="arr" id="earned-arrow" aria-hidden="true">'+(state.earnedOpen?"▲":"▼")+'</span></button></h2><div id="earned-body"'+(state.earnedOpen?"":" hidden")+'>';
     earned.forEach(function(c){
       earnedHtml+='<div class="earned-item"><p><b>'+esc(c.name)+' · '+c.sets+' × '+c.reps+' · <span class="earned-next">'+esc(weightText(c.next,c.eq))+'</span></b></p>'+
-      '<p class="mute">'+(c.reason==="easy"?"Too easy, every planned rep done":"Held for a few weeks")+' at '+esc(weightText(c.top,c.eq))+'. '+esc(incrementText(c.eq))+'. Next: '+c.lo+' to '+c.reps+' reps.</p></div>';
+      '<p class="mute">'+(c.reason==="easy"?"You earned it — Too easy, every planned rep done":c.sessions+" good sessions over "+c.span+" days. You are ready")+' at '+esc(weightText(c.top,c.eq))+'. Try '+esc(weightText(c.next,c.eq))+' ('+esc(incrementText(c.eq))+'). Next: '+c.lo+' to '+c.reps+' reps.</p></div>';
     });
     earnedHtml+='</div></section>';
   }
@@ -3494,7 +3499,8 @@ function progressHtml(){
 /* Trainer feedback after a workout. Rule-based, from Soroush's real
    numbers only: sets done vs the plan, the best win vs last time (or
    a real increase: Too easy with all planned reps, or the same
-   working weight held for a few weeks), anything short, cardio that
+   working weight for 3 good OK/unrated sessions over 14+ days),
+   anything short, cardio that
    day, one next-time focus, and recovery. It is worked out fresh from
    the saved record every time it is shown, so editing a workout fixes
    the feedback too, and nothing is stored. No prior numbers means no
@@ -3565,7 +3571,7 @@ function feedbackData(w){
   items.forEach(function(it){
     var name=it.ex.name;
     if(it.earned){
-      wins.push({it:it,score:100,text:name+": "+(it.rec.reason==="easy"?"too easy with all planned reps":"held "+weightText(it.rec.working,it.eq)+" for a few weeks")+". Next time "+weightText(it.rec.weight,it.eq)+"."});
+      wins.push({it:it,score:100,text:name+": you earned it — "+(it.rec.reason==="easy"?"too easy with all planned reps":it.rec.sessions+" good sessions at "+weightText(it.rec.working,it.eq)+" over "+it.rec.span+" days, you are ready")+". Next time try "+weightText(it.rec.weight,it.eq)+"."});
     }else if(it.lastTop&&it.top[0]>0&&it.top[0]>it.lastTop[0]){
       wins.push({it:it,score:it.top[0]>it.priorTop?110:80,
         text:name+" "+weightText(it.top[0],it.eq)+" × "+it.top[1]+(it.top[0]>it.priorTop?" — your heaviest yet, ":" — ")+unitText(it.top[0]-it.lastTop[0])+" heavier than last time ("+weightText(it.lastTop[0],it.eq)+")."});
@@ -3611,7 +3617,7 @@ function feedbackData(w){
   var earnedIt=null;
   items.forEach(function(it){if(!earnedIt&&it.earned)earnedIt=it;});
   var focus;
-  if(earnedIt)focus=earnedIt.ex.name+" at "+weightText(earnedIt.rec.weight,earnedIt.eq)+". Clean reps, no rushing.";
+  if(earnedIt)focus="You earned it — try "+earnedIt.ex.name+" at "+weightText(earnedIt.rec.weight,earnedIt.eq)+". Clean reps, no rushing.";
   else if(skipped.length)focus="Do "+skipped[0].name+" — all "+skipped[0].sets+" sets.";
   else if(short.length)focus="Finish "+short[0].name+": all "+short[0].sets+" sets.";
   else{
@@ -3625,7 +3631,7 @@ function feedbackData(w){
   var felt=items.filter(function(it){return validFeeling(it.ex.feeling);});
   if(felt.length)lines.push({label:"How it felt",text:felt.map(function(it){
     var f=validFeeling(it.ex.feeling);
-    return it.ex.name+" "+(f==="easy"?"too easy":f==="ok"?"OK":"heavy")+" — next "+weightText(it.rec.weight,it.eq);
+    return it.ex.name+" "+(f==="easy"?"too easy":f==="ok"?"OK":"heavy")+(it.earned?" — you earned it, next try ":" — next ")+weightText(it.rec.weight,it.eq);
   }).join("; ")+"."});
   lines.push({label:"Next time",text:focus});
   var wd=weekdayOfISO(w.dateISO);if(wd<0)wd=dow;
@@ -5023,7 +5029,7 @@ function loRecommendation(ex){
   if(!tr.latest.weighted)return {weight:0,trend:tr};
   var rec=nextWeightFor(ex.name,ex);
   if(!rec)return {weight:tr.latest.working,trend:tr};
-  if(rec.weight>rec.working)return {weight:rec.weight,trend:tr,earned:true,reason:rec.reason};
+  if(rec.weight>rec.working)return {weight:rec.weight,trend:tr,earned:true,reason:rec.reason,feeling:rec.feeling,sessions:rec.sessions||0,span:rec.span||0};
   if(tr.kind==="plateau"&&rec.reason==="keep")return {weight:loResetWeight(rec.working),trend:tr,reset:true};
   return {weight:rec.weight,trend:tr,reason:rec.reason,feeling:rec.feeling};
 }
@@ -5044,7 +5050,7 @@ function loWeightLine(ex){
     if(tr.kind==="plateau")return line+" Same reps across 3 sessions. Keep bodyweight, slow the lower, pause briefly, and aim for 1 more total rep.";
     return line+" Stay bodyweight and build every set to 12 clean reps.";
   }
-  if(rec.earned)return line+(rec.reason==="easy"?" Too easy with all planned reps, so use ":" Held for a few weeks, so try ")+weightText(rec.weight,eq)+" ("+incrementText(eq)+"). Target "+ex.reps+" controlled reps.";
+  if(rec.earned)return line+(rec.reason==="easy"?" You earned it — Too easy with all planned reps. Try ":" "+rec.sessions+" good sessions over "+rec.span+" days. You are ready — try ")+weightText(rec.weight,eq)+" ("+incrementText(eq)+"). Target "+ex.reps+" controlled reps.";
   if(rec.reset)return line+" Same working weight and no rep gain over "+tr.span+" days. Reset to "+weightText(rec.weight,eq)+" (about 10% less), rebuild clean reps, then climb again.";
   if(tr.kind==="rep-drop")return line+" No increase after a rep drop. Stay at "+weightText(rec.weight,eq)+" and beat last time's total reps first.";
   return line+" Stay at "+weightText(rec.weight,eq)+". "+progressionRuleText();
@@ -5055,7 +5061,7 @@ function loWhyText(ex){
   if(!rec)return ex.name+": no logged history yet, so the first session sets the baseline. Light warm-up, then a weight you can control for "+ex.reps+" reps with 2–3 good reps left.";
   if(rec.today)return ex.name+": you already logged "+loLoggedText(ex,eq)+" today. I keep the same load so the sets stay comparable; change it only if form breaks down.";
   var tr=rec.trend;
-  var why=rec.earned?(rec.reason==="easy"?"you tapped Too easy and finished all planned reps":"you held the same working weight for a few weeks"):
+  var why=rec.earned?(rec.reason==="easy"?"you tapped Too easy and finished all planned reps, so you earned a small step up":"you did "+rec.sessions+" good sessions at the same working weight over "+rec.span+" days, so you are ready for a small step up"):
     rec.feeling?"your "+(rec.feeling==="heavy"?"Heavy":rec.feeling==="ok"?"OK":"Too easy")+" tap governs next time":
     rec.reset?"3 comparable sessions over "+tr.span+" days show the same working weight and no rep gain, so a small reset gives you room to rebuild":
     tr.kind==="rep-drop"?"reps dropped last time, and adding weight on a drop usually makes form worse":
@@ -5351,7 +5357,7 @@ function loTooHeavyText(ex){
 function loTooEasyText(ex){
   if(!ex)return "Finish the planned sets clean. "+progressionRuleText();
   var eq=equipFor(ex.name),rec=loRecommendation(ex);
-  if(rec&&rec.earned)return ex.name+": the increase is earned. Use "+weightText(rec.weight,eq)+", controlled reps, no extra jump.";
+  if(rec&&rec.earned)return ex.name+": you earned it. Try "+weightText(rec.weight,eq)+", controlled reps, no extra jump.";
   return ex.name+": do not jump mid-plan. Finish all planned reps, tap Too easy, and next time goes a little heavier. Today, slow the lower and pause briefly if reps are easy.";
 }
 function loNextWeekText(ex,ctx){
@@ -5361,7 +5367,7 @@ function loNextWeekText(ex,ctx){
     var sessions=exerciseSessions(ex.name);
     sessions.push({dateISO:dateISOOf(today),sets:ex.logged.map(function(s){return [Number(s.w)||0,Number(s.r)||0];}),feeling:validFeeling(ex.feeling)});
     var rec=nextWeightFromSessions(sessions,ex);
-    if(rec&&rec.working)return ex.name+" next time: "+weightText(rec.weight,eq)+". "+(rec.weight>rec.working?"A little heavier is earned.":"Keep the weight you changed to.");
+    if(rec&&rec.working)return ex.name+" next time: "+(rec.weight>rec.working?"you earned it — try ":"")+weightText(rec.weight,eq)+". "+(rec.weight>rec.working?"Small step, clean reps.":"Keep the weight you changed to.");
   }
   return ex.name+" next time: "+loWeightLine(ex);
 }
