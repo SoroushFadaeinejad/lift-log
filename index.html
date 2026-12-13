@@ -123,16 +123,20 @@ input:focus,select:focus{border-color:var(--acc);outline:none}
 .log{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end;margin-top:14px}
 .log>.btn{grid-column:1/-1;min-height:58px;font-size:18px}
 /* Weight logging, like Soroush's Claude screenshots: weight + reps +
-   Log set in one row, live conversion text below, -/+ heavier, then
-   Rest after each set. Mode and lb/kg live inside Weight setup. */
+   Log set in one row, live conversion text below. Mode and lb/kg
+   live inside Weight setup. */
 .weight-log{grid-template-columns:minmax(0,1fr) minmax(0,.85fr) auto;gap:10px}
 .log.weight-log>.btn{grid-column:auto;min-height:54px;font-size:17px;padding:6px 16px;white-space:nowrap}
 .weight-live{margin:8px 0 0;line-height:1.5}
 .weight-live:empty{display:none}
-.weight-steps{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-.rest-after{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
-.rest-after b{min-width:42px;text-align:center;font-variant-numeric:tabular-nums}
-@media(max-width:360px){.weight-log{gap:7px}.log.weight-log>.btn{padding:6px 11px;font-size:16px}.rest-after{gap:6px}}
+.feel{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.feel-q{font-size:17px;font-weight:800;margin:0 0 12px}
+.feel-btns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:4px 2px}
+.feel-btn{border:1.5px solid var(--line);background:var(--card);color:var(--mute);border-radius:99px;min-height:52px;padding:8px 4px;font-weight:800;font-size:15px;transition:box-shadow .15s,border-color .15s,color .15s}
+.feel-btn.sel-easy{border:2px solid #2FE0A8;color:var(--ink);box-shadow:0 0 10px rgba(47,224,168,.85),0 0 22px rgba(47,224,168,.45),inset 0 0 8px rgba(47,224,168,.25)}
+.feel-btn.sel-ok{border:2px solid #FFFFFF;color:#FFFFFF;box-shadow:0 0 10px rgba(255,255,255,.9),0 0 22px rgba(255,255,255,.5),inset 0 0 8px rgba(255,255,255,.25)}
+.feel-btn.sel-heavy{border:2px solid #FF2D2D;color:var(--ink);box-shadow:0 0 10px rgba(255,45,45,.9),0 0 22px rgba(255,45,45,.5),inset 0 0 8px rgba(255,45,45,.25)}
+@media(max-width:360px){.weight-log{gap:7px}.log.weight-log>.btn{padding:6px 11px;font-size:16px}}
 .sets{list-style:none;margin:10px 0 0;padding:0}
 .sets li{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
 .sets li span{color:var(--mute);width:54px;font-size:14px;flex:none}
@@ -1058,7 +1062,7 @@ function authoritativeWorkout(winner,loser){
   var out={id:winner.id||loser.id||null,d:winner.d||loser.d,dateISO:mid,
     sortAt:winner.sortAt||loser.sortAt,t:mt,revAt:revOf(winner),
     ex:(winner.ex||[]).filter(function(e){return e&&e[0]&&!isRemovedAddedEx(mid,mt,e[0]);})
-      .map(function(e){return[e[0],(e[1]||[]).map(function(x){return[x[0],x[1]];})];}),
+      .map(copyExEntry),
     source:winner.source||loser.source||"app",status:winner.status||loser.status||"in-progress"};
   var ae=(winner.addedEx||[]).filter(function(a){return a&&a.name&&!isRemovedAddedEx(mid,mt,a.name);});
   if(ae.length)out.addedEx=ae.map(function(a){return{name:a.name,sets:a.sets,reps:a.reps,muscle:a.muscle};});
@@ -1511,16 +1515,13 @@ function osCancelCurrent(){
   pushMessageId=null;pushConfirmedEnd=0;pushScheduledEnd=0;
   return osCancelId(id,end);
 }
-/* Requested order: Lift Log first, exercise name in the middle, then
-   "Rest done, next set". OneSignal's subtitle is native iOS/macOS
-   (APNs) only, not web push, and the message body has no styling, so
-   the closest real layout is headings="Lift Log" (the only line iOS
-   bolds) and a two-line body: exercise, newline, rest line. iOS also
-   inserts its own "from Lift Log" attribution under the title (the
-   Home Screen app name; not editable per message). pushExName is kept
-   separate from restEx: switching exercises mid-rest renames the
-   notification without moving the timer's per-exercise rest-length
-   override. */
+/* Dec 13, 2026: Soroush has his iPhone announce notifications and
+   Siri read the whole old text, so he picked just "Go". OneSignal web
+   push requires a title (it defaults to the site name if unset) and a
+   message body, so the title is "Go" and the body is a period: one
+   short announcement, not "Go" twice and not an empty body a server
+   or phone could reject. iOS may still add its own app attribution.
+   Restore URL and scheduling/cancel logic are unchanged. */
 function pushExerciseLabel(name){
   var t=String(name||"").replace(/[\u0000-\u001f\u007f]+/g," ").replace(/\s+/g," ").trim();
   if(!t)return "";
@@ -1552,7 +1553,7 @@ function osDoSchedule(seq,end,exName){
   if(oldEnd)osForget(oldEnd); /* replaced: frees its rate-cap slot */
   if(seq!==pushSeq||!osReady()||end-Date.now()<3000||!osRateOk(end))return Promise.resolve();
   var body={app_id:OS_APP_ID,target_channel:"push",include_subscription_ids:[osSubId],
-    headings:{en:"Lift Log"},contents:{en:(exName?exName+"\n":"")+"Rest done, next set"},
+    headings:{en:"Go"},contents:{en:"."},
     url:"https://soroushfadaeinejad.github.io/lift-log/?restore=1",
     send_after:new Date(end).toISOString(),ttl:300,web_push_topic:"lift-log-rest",
     idempotency_key:osUuid()};
@@ -2016,7 +2017,7 @@ function workoutHtml(){
       var last=ex.logged[ex.logged.length-1];
       var prev=lastSessionFor(ex.name);
       var disp=prev?displaySets(prev,eq):null;
-      var suggestion=(!last&&disp)?trainerNextWeight(disp):null;
+      var suggestion=(!last&&disp)?nextWeightFor(ex.name,ex):null;
       var suggestionApplied=!!(suggestion&&state.keepW==="");
       var canonicalPrefill=state.keepW!==""?Number(state.keepW):(last?Number(last.w):(suggestion?suggestion.weight:(disp?disp[disp.length-1][0]:"")));
       var prefill=canonicalPrefill===""?"":canonicalToInput(canonicalPrefill,eq);
@@ -2024,17 +2025,14 @@ function workoutHtml(){
         var pd=parseDateLabel(prev.date);
         h+='<p class="small mute" style="margin:12px 0 0">Last time, '+esc(MONTH_SHORT[pd.getMonth()]+" "+pd.getDate())+" ("+esc(daysAgoLabel(prev.date))+"): "+esc(disp.map(function(s){return setTextDb(s,eq);}).join(", "))+"</p>";
         h+='<p class="tip" style="margin-top:6px">'+esc(lastSessionTip(ex,{sets:disp}))+"</p>";
-        if(suggestionApplied)h+='<p class="small mute" style="margin:4px 0 0">Trainer suggestion filled in: '+esc(weightText(suggestion.weight,eq))+'. You can change it.</p>';
+        if(suggestionApplied&&suggestion.weight!==suggestion.working)h+='<p class="small mute" style="margin:4px 0 0">Trainer suggestion filled in: '+esc(weightText(suggestion.weight,eq))+'. You can change it.</p>';
       }
-      var step=weightUnit==="kg"?2.5:5;
-      var stepSuffix=(eq.equip==="dumbbells"&&eq.mode==="each")?" per dumbbell":(eq.mode==="side"?" per side":"");
       h+='<div class="log weight-log">'+
       '<label>'+esc(weightInputLabel(eq))+'<input aria-label="Weight" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" data-rendered="'+esc(prefill)+'" data-canonical="'+esc(canonicalPrefill)+'" placeholder="0" /></label>'+
       '<label>Reps<input aria-label="Reps" id="in-r" inputmode="numeric" type="number" min="0" step="1" value="'+ex.reps+'" /></label>'+
       '<button class="btn" id="log-set">Log set</button></div>'+
       '<p class="small mute weight-live" id="ws-live" aria-live="polite">'+(canonicalPrefill===""?"":weightLiveHtml(canonicalPrefill,eq))+'</p>'+
-      '<div class="weight-steps"><button class="chip" id="w-minus" type="button">− '+step+stepSuffix+'</button><button class="chip" id="w-plus" type="button">+ '+step+stepSuffix+' heavier</button></div>'+
-      '<div class="rest-after"><span class="mute small">Rest after each set</span><button class="chip" data-restdef="-15" type="button">−15s</button><b>'+fmtT(restFor(ex))+'</b><button class="chip" data-restdef="15" type="button">+15s</button></div>';
+      feelingHtml(ex);
       if(eq.equip==="barbell"){
         h+='<div style="margin-top:12px"><button class="chip" id="plates-toggle" type="button" aria-expanded="'+(state.showPlates?"true":"false")+'">'+(state.showPlates?"Hide plates ▾":"Show plates ▸")+'</button>'+
         (state.showPlates?'<div id="plates-body">'+platesHtml(Number(canonicalPrefill)||0,eq)+'</div>':"")+'</div>';
@@ -2045,6 +2043,7 @@ function workoutHtml(){
       '<div class="chips">'+
       '<button class="chip'+(eq.equip==="barbell"?" sel":"")+'" data-equip="barbell" type="button">Barbell</button>'+
       '<button class="chip'+(eq.equip==="dumbbells"?" sel":"")+'" data-equip="dumbbells" type="button">Dumbbells</button>'+
+      '<button class="chip'+(eq.equip==="fixed"?" sel":"")+'" data-equip="fixed" type="button">Fixed bar</button>'+
       '<button class="chip'+(eq.equip==="machine"?" sel":"")+'" data-equip="machine" type="button">Machine or other</button>'+
       '</div>'+
       weightModeSetupHtml(eq)+
@@ -2129,7 +2128,7 @@ function openViewing(w){
   if(!w)return;
   if(state.workout){toast("Finish your current workout first");return;}
   state.viewing={id:w.id||null,d:w.d,dateISO:w.dateISO,sortAt:w.sortAt,t:w.t,
-    ex:w.ex.map(function(e){return[e[0],e[1].map(function(s){return[s[0],s[1]];})];}),
+    ex:w.ex.map(copyExEntry),
     source:w.source||"",status:w.status||"finished",seedUnitsV2:!!w.seedUnitsV2,
     addedEx:(w.addedEx||[]).map(function(a){return{name:a.name,sets:a.sets,reps:a.reps,muscle:a.muscle};})};
   state.openVe={};state.veConfirm=null;
@@ -2181,7 +2180,7 @@ function exercisesFromWorkoutRecord(w){
       exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,main:!!ex.main,muscle:g.muscle,logged:[]});
     });});
     exs.forEach(function(ex){(w.ex||[]).forEach(function(e){
-      if(e[0]===ex.name)ex.logged=ex.logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));
+      if(e[0]===ex.name){ex.logged=ex.logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));if(validFeeling(e[2]))ex.feeling=validFeeling(e[2]);}
     });});
     exs=exs.concat(addedExercisesFromRecord(w,exs));
   }else{
@@ -2189,7 +2188,7 @@ function exercisesFromWorkoutRecord(w){
       if(isRemovedAddedEx(w.dateISO,w.t,e[0]))return;
       var last=e[1][e[1].length-1],added=null;
       (w.addedEx||[]).forEach(function(a){if(a.name===e[0])added=a;});
-      exs.push({name:e[0],sets:added?added.sets:e[1].length,reps:added?added.reps:(last?last[1]:10),note:"",logged:e[1].map(function(s){return{w:s[0],r:s[1]};}),
+      exs.push({name:e[0],sets:added?added.sets:e[1].length,reps:added?added.reps:(last?last[1]:10),note:"",feeling:validFeeling(e[2]),logged:e[1].map(function(s){return{w:s[0],r:s[1]};}),
         added:!!added,muscle:added?added.muscle:muscleForExercise(e[0])});
     });
   }
@@ -2277,7 +2276,7 @@ function applySpot(spot,finalTry){
       state.tab="plan";spotScroll=0;return true;
     }
     state.viewing={id:v.id||null,d:v.d,dateISO:v.dateISO,sortAt:v.sortAt,t:v.t,
-      ex:(v.ex||[]).map(function(e){return[e[0],e[1].map(function(s){return[s[0],s[1]];})];}),
+      ex:(v.ex||[]).map(copyExEntry),
       source:v.source||"",status:v.status||"finished",seedUnitsV2:!!v.seedUnitsV2,
       addedEx:(v.addedEx||[]).map(function(a){return{name:a.name,sets:a.sets,reps:a.reps,muscle:a.muscle};})};
     state.veConfirm=null;state.tab="plan";
@@ -2338,7 +2337,7 @@ function saveViewing(){
   var v=state.viewing;if(!v)return Promise.resolve();
   if(saveBlocked()){toast("Wrong copy of Lift Log — nothing was saved here.");return Promise.resolve();}
   var record={id:v.id||null,d:v.d,dateISO:v.dateISO,sortAt:v.sortAt,t:v.t,
-    ex:v.ex.map(function(e){return[e[0],e[1].map(function(s){return[Number(s[0])||0,Number(s[1])||0];})];}),
+    ex:v.ex.map(copyExEntry),
     source:v.source||"app",status:v.status||"finished",seedUnitsV2:!!v.seedUnitsV2};
   if(v.addedEx&&v.addedEx.length)record.addedEx=v.addedEx.map(function(a){return{name:a.name,sets:a.sets,reps:a.reps,muscle:a.muscle};});
   if(!record.id)record.id="seed-workout-"+record.dateISO+"-"+slugify(record.t);
@@ -2456,6 +2455,11 @@ function canonName(n){return NAME_ALIASES[n]||n;}
    default to 1 dumbbell, the rest to 2. */
 function defaultEquip(name){
   var n=canonName(name);
+  /* Confirmed by Soroush Dec 13, 2026, in the gym. Unconfirmed
+     exercises stay unguessed: he corrects Weight setup on the day
+     and that saved setup wins over these defaults next time. */
+  if(n==="Hammer Curl")return "dumbbells";
+  if(n==="Preacher Curl")return "fixed";
   if(/Dumbbell|DB/.test(n))return "dumbbells";
   if(/Barbell/.test(n))return "barbell";
   if(/Bench Press|Deadlift|Overhead Press/.test(n)||n==="Squat"||n==="Row")return "barbell";
@@ -2472,6 +2476,7 @@ function equipFor(name){
   var count=saved.count===1?1:(saved.count===2?2:defaultDbCount(cn));
   var mode=saved.mode;
   if(equip==="dumbbells"){if(count===1)mode="total";else if(mode!=="each"&&mode!=="total")mode="each";}
+  else if(equip==="fixed")mode="total";
   else if(mode!=="side"&&mode!=="total")mode="total";
   var barLb=Number(saved.barLb||saved.barWeight||saved.bar);
   if(!(barLb>0&&barLb<=200))barLb=45;
@@ -2528,6 +2533,7 @@ function weightInputLabel(eq){
   var l;
   if(eq.equip==="dumbbells")l=(eq.count||2)===1?"Weight, 1 dumbbell":(eq.mode==="total"?"Total weight":"Weight per dumbbell");
   else if(eq.equip==="barbell")l=eq.mode==="side"?"Weight per side":"Total weight, bar included";
+  else if(eq.equip==="fixed")l="Weight on the bar";
   else l=eq.mode==="side"?"Weight per side":"Weight";
   return l+" ("+weightUnit+")";
 }
@@ -2573,6 +2579,7 @@ function storedCanonical(w,eq,source){
 function wsSummary(eq){
   if(eq.equip==="dumbbells")return "Dumbbells · "+(eq.mode==="total"?"total weight":"per dumbbell")+" · "+(eq.count||2)+((eq.count||2)===1?" dumbbell":" dumbbells");
   if(eq.equip==="barbell")return "Barbell · "+(eq.mode==="side"?"weight per side":"total weight")+" · "+unitText(eq.barLb)+" bar";
+  if(eq.equip==="fixed")return "Fixed EZ bar · number on the bar";
   return "Machine or other · "+(eq.mode==="side"?"weight per side":"total weight");
 }
 /* Plate diagram from the canonical total and this exercise's bar.
@@ -2635,19 +2642,104 @@ function updatePlates(){
   body.innerHTML=platesHtml(Number(currentCanonicalWeight())||0,ex?equipFor(ex.name):null);
 }
 
+/* Dec 13, 2026 working weight. Soroush: "I changed weights ... i want
+   keep the change unless after few weeks app suggests me to take
+   heavier." One heavier set is never the weight for every set
+   (Preacher 50,50,70x7 stays 50; Cable 42.5x12 x3 + 50x10 stays 42.5).
+   Working weight = most-used weighted load, lighter on a tie, lower
+   median when every load is different.
+   Feeling governs when tapped: Too easy + all planned reps = a little
+   heavier next time; Too easy without the reps or OK = same weight;
+   Heavy never increases (a little lighter if reps were missed).
+   No rating: heavier only after at least 3 straight successful
+   sessions at the same working weight spanning at least 14 days.
+   Successful = the first planned sets all reach the planned reps, so
+   an extra set after the plan cannot spoil or inflate it. */
+function validFeeling(f){return f==="easy"||f==="ok"||f==="heavy"?f:"";}
+function copyExEntry(e){
+  var out=[e[0],(e[1]||[]).map(function(x){return[Number(x[0])||0,Number(x[1])||0];})];
+  if(validFeeling(e[2]))out.push(validFeeling(e[2]));
+  return out;
+}
+function workingWeight(sets){
+  var ws=(sets||[]).map(function(x){return Number(x[0])||0;}).filter(function(w){return w>0;});
+  if(!ws.length)return 0;
+  var counts={},best=0;
+  ws.forEach(function(w){counts[w]=(counts[w]||0)+1;if(counts[w]>best)best=counts[w];});
+  if(best>1)return Math.min.apply(null,ws.filter(function(w){return counts[w]===best;}));
+  ws.sort(function(a,b){return a-b;});
+  return ws[Math.floor((ws.length-1)/2)];
+}
+function sessionSuccessful(sets,plan){
+  var n=Number(plan&&plan.sets)||0,r=Number(plan&&plan.reps)||0;
+  if(!sets||!sets.length)return false;
+  if(!n)n=sets.length;
+  if(sets.length<n)return false;
+  return sets.slice(0,n).every(function(x){return (Number(x[1])||0)>=r;});
+}
+function exerciseSessions(name){
+  var cn=canonName(name),eq=equipFor(cn),cur=state.workout,out=[];
+  HISTORY.forEach(function(w){
+    if(w.status!=="finished")return;
+    if(cur&&cur.id&&w.id===cur.id&&cur.status!=="finished")return;
+    var entry=null;
+    (w.ex||[]).forEach(function(e){if(!entry&&canonName(e[0])===cn&&e[1]&&e[1].length)entry=e;});
+    if(!entry)return;
+    out.push({dateISO:recordDateISO(w),sortAt:Number(w.sortAt)||0,source:w.source||"",
+      sets:displaySets({sets:entry[1],source:w.source},eq),feeling:validFeeling(entry[2])});
+  });
+  out.sort(function(a,b){return a.dateISO.localeCompare(b.dateISO)||a.sortAt-b.sortAt;});
+  return out;
+}
+function nextWeightFromSessions(sessions,plan){
+  if(!sessions||!sessions.length)return null;
+  var last=sessions[sessions.length-1],w=workingWeight(last.sets);
+  if(!w)return {weight:0,working:0,reason:"bodyweight",feeling:last.feeling||""};
+  var ok=sessionSuccessful(last.sets,plan),f=validFeeling(last.feeling);
+  if(f==="easy"&&ok)return {weight:w+5,working:w,reason:"easy",feeling:f,success:ok};
+  if(f==="heavy")return {weight:ok?w:Math.max(5,w-5),working:w,reason:ok?"heavy":"heavy-missed",feeling:f,success:ok};
+  if(f)return {weight:w,working:w,reason:f==="easy"?"easy-missed":"ok",feeling:f,success:ok};
+  if(ok){
+    var streak=[];
+    for(var i=sessions.length-1;i>=0;i--){
+      var x=sessions[i];
+      if(validFeeling(x.feeling)||workingWeight(x.sets)!==w||!sessionSuccessful(x.sets,plan))break;
+      streak.unshift(x);
+    }
+    var d1=isoToDate(streak[0].dateISO),d2=isoToDate(last.dateISO);
+    var span=(d1&&d2)?Math.round((d2.getTime()-d1.getTime())/864e5):0;
+    if(streak.length>=3&&span>=14)return {weight:w+5,working:w,reason:"weeks",feeling:"",success:true,sessions:streak.length,span:span};
+  }
+  return {weight:w,working:w,reason:"keep",feeling:"",success:ok};
+}
+function nextWeightFor(name,plan){
+  plan=plan&&Number(plan.sets)?plan:(planExFor(canonName(name))||plan);
+  return nextWeightFromSessions(exerciseSessions(name),plan);
+}
+function progressionRuleText(){
+  return "Keep the weight you changed to. Too easy with all planned reps goes a little heavier next time; OK stays; Heavy never goes up. No rating means heavier only after 3 good sessions at the same weight over at least 14 days.";
+}
+function feelingHtml(ex){
+  if(!ex||!ex.logged||!ex.logged.length)return "";
+  var f=validFeeling(ex.feeling);
+  return '<div class="feel"><p class="feel-q">How was the weight?</p><div class="feel-btns">'+
+    [["easy","Too easy"],["ok","OK"],["heavy","Heavy"]].map(function(o){
+      return '<button class="feel-btn'+(f===o[0]?" sel-"+o[0]:"")+'" data-feel="'+o[0]+'" type="button" aria-pressed="'+(f===o[0]?"true":"false")+'">'+o[1]+'</button>';
+    }).join("")+'</div></div>';
+}
+
 function latestExercises(){
   var seen={},out=[];
   HISTORY.forEach(function(w){w.ex.forEach(function(e){
     var cn=canonName(e[0]);
-    if(!seen[cn]){seen[cn]=true;out.push({name:cn,date:w.d,sets:displaySets({sets:e[1],source:w.source},equipFor(cn))});}
+    if(!seen[cn]){seen[cn]=true;out.push({name:cn,date:w.d,sets:displaySets({sets:e[1],source:w.source},equipFor(cn)),feeling:validFeeling(e[2])});}
   });});
   return out;
 }
-function nextText(sets,eq){
-  var top=0,all12=true;
-  sets.forEach(function(s){if(s[0]>top)top=s[0];if(s[0]>0&&s[1]<12)all12=false;});
-  if(top===0)return "bodyweight";
-  return weightText(all12?top+5:top,eq)+(all12?" ("+incrementText(eq)+")":"");
+function nextText(sets,eq,name){
+  var rec=name?nextWeightFor(name):nextWeightFromSessions([{sets:sets,dateISO:dateISOOf(today),feeling:""}],null);
+  if(!rec||!rec.weight)return "bodyweight";
+  return weightText(rec.weight,eq)+(rec.weight>rec.working?" ("+incrementText(eq)+")":"");
 }
 /* Last time: the most recent FINISHED session before the current workout
    that has this exercise. The current in-progress workout is excluded by
@@ -2657,10 +2749,10 @@ function lastSessionFor(name){
   HISTORY.forEach(function(w){
     if(w.status!=="finished")return;
     if(cur&&cur.id&&w.id===cur.id)return;
-    var sets=null;
-    w.ex.forEach(function(e){if(!sets&&canonName(e[0])===cn&&e[1].length)sets=e[1];});
-    if(!sets)return;
-    if(!best||(Number(w.sortAt)||0)>(Number(best.sortAt)||0))best={date:w.d,dateISO:w.dateISO,sets:sets,sortAt:w.sortAt,source:w.source||""};
+    var entry=null;
+    w.ex.forEach(function(e){if(!entry&&canonName(e[0])===cn&&e[1].length)entry=e;});
+    if(!entry)return;
+    if(!best||(Number(w.sortAt)||0)>(Number(best.sortAt)||0))best={date:w.d,dateISO:w.dateISO,sets:entry[1],feeling:validFeeling(entry[2]),sortAt:w.sortAt,source:w.source||""};
   });
   return best;
 }
@@ -2676,32 +2768,22 @@ function daysAgoLabel(label){
 }
 function lastSessionTip(ex,last,eq){
   eq=eq||equipFor(ex.name);
-  var top=0,all12=true;
-  last.sets.forEach(function(s){if(s[0]>top)top=s[0];});
-  last.sets.forEach(function(s){if((top===0||s[0]>0)&&s[1]<12)all12=false;});
-  if(top===0){
-    return all12?"You hit 12 on every set last time — add weight if you can, or go for more reps.":"Close. Stay bodyweight and get all "+ex.sets+" sets to "+ex.reps+" reps first.";
+  var rec=nextWeightFor(ex.name,ex);
+  if(!rec||!rec.working){
+    return sessionSuccessful(last.sets,ex)?"All planned reps last time. Add weight if you can, or go for more reps.":"Stay bodyweight and get all "+ex.sets+" sets to "+ex.reps+" reps first.";
   }
-  if(all12)return "You hit 12 on every set last time — "+incrementText(eq)+", go to "+weightText(top+5,eq)+".";
-  return "Close. Stay at "+weightText(top,eq)+" and get all "+ex.sets+" sets to "+ex.reps+" reps before adding weight.";
-}
-/* The earned next weight, using the same rule as the coach tip: at
-   least 12 reps on every weighted set last time means top weight + 5 lb.
-   Sets are already in display form, so dumbbells stay per dumbbell. */
-function trainerNextWeight(sets){
-  if(!sets||!sets.length)return null;
-  var top=0,all12=true;
-  sets.forEach(function(s){
-    if(Number(s[0])>top)top=Number(s[0]);
-    if(Number(s[0])>0&&Number(s[1])<12)all12=false;
-  });
-  if(!all12||top<=0)return null;
-  return {top:top,weight:top+5};
+  if(rec.reason==="easy")return "Too easy last time, all reps done — go to "+weightText(rec.weight,eq)+".";
+  if(rec.reason==="weeks")return "You held "+weightText(rec.working,eq)+" for "+rec.sessions+" good sessions over "+rec.span+" days — try "+weightText(rec.weight,eq)+".";
+  if(rec.reason==="heavy-missed")return "Heavy last time and reps were missed — go a little lighter: "+weightText(rec.weight,eq)+".";
+  if(rec.reason==="heavy")return "Heavy last time. Stay at "+weightText(rec.weight,eq)+". No increase.";
+  if(rec.reason==="ok")return "OK last time. Stay at "+weightText(rec.weight,eq)+" and build clean reps.";
+  if(rec.reason==="easy-missed")return "Too easy, but planned reps were not all there. Stay at "+weightText(rec.weight,eq)+" and finish every rep first.";
+  return "Keep your weight: "+weightText(rec.weight,eq)+". One heavier set does not change it.";
 }
 function latestText(){
   return latestExercises().map(function(e){
     var eq=equipFor(e.name);
-    return "- "+e.name+": "+e.sets.map(function(s){return setTextDb(s,eq);}).join(", ")+" (next: "+nextText(e.sets,eq)+")";
+    return "- "+e.name+": "+e.sets.map(function(s){return setTextDb(s,eq);}).join(", ")+" (next: "+nextText(e.sets,eq,e.name)+")";
   }).join("\n");
 }
 function historyText(){
@@ -2757,7 +2839,7 @@ function aiText(q){
   lines.push("Phase "+ph.phase+", week "+ph.week+" of 8 \u00b7 "+ph.focus);
   lines.push("Today ("+DAY_NAMES[dow]+"): "+(plan?plan.title:"Rest day"));
   lines.push("Weekly split: Sun Chest and biceps, Mon Back and triceps, Tue Glutes and legs, Wed Shoulders and arms, Thu Chest and back, Fri Glutes and legs, Sat Rest.");
-  lines.push("Progression rule: aim for 8\u201312 good reps; after 12 reps on every set, add "+incText()+" next time.");
+  lines.push("Progression rule: "+progressionRuleText());
   lines.push("");
   lines.push("MY GOALS");
   lines.push("Build muscle, visible abs, less belly fat and love handles, bigger and more defined glutes, without unnecessary weight gain.");
@@ -2897,7 +2979,7 @@ function todayText(){
   var exs=[];
   plan.groups.forEach(function(g){g.exercises.forEach(function(e){exs.push(e.name+" "+e.sets+"x"+e.reps);});});
   lines.push(exs.join(", ")+".");
-  lines.push("Aim for 8–12 good reps. Hit 12 on every set and you add "+incText()+" next time.");
+  lines.push(progressionRuleText());
   lines.push("Cardio today: "+ct.type+", "+ct.minutes+" min ("+ct.intensity+").");
   return lines.join("\n");
 }
@@ -2907,7 +2989,7 @@ function skippedText(){
   return "You skipped "+w.skipped.map(function(d){return d.day+" "+d.title;}).join(" and ")+". That is a big one for your goals. "+makeupPlan();
 }
 function weightsText(){
-  return "Your latest weights — next weight in brackets:\n"+latestText()+"\nHit 12 on every set and you add "+incText()+" next time.";
+  return "Your latest weights — next weight in brackets:\n"+latestText()+"\n"+progressionRuleText();
 }
 function tiredText(){
   var w=trainerWeek();
@@ -2986,10 +3068,9 @@ function answerTrainer(q){
     if(s.indexOf(key)>=0){
       var e=le[i];
       var eq2=equipFor(e.name);
-      var top2=0,all122=true;
-      e.sets.forEach(function(ss){if(ss[0]>top2)top2=ss[0];if(ss[0]>0&&ss[1]<12)all122=false;});
-      var push=all122?"You hit 12 on every set last time — you are ready to go up.":"Get all sets to 12 reps first, then you go up.";
-      return e.name+" — last time ("+e.date+"): "+e.sets.map(function(ss){return setTextDb(ss,eq2);}).join(", ")+". Next: "+nextText(e.sets,eq2)+". "+push;
+      var rec2=nextWeightFor(e.name);
+      var push=rec2&&rec2.weight>rec2.working?"A little heavier is earned.":"Keep the weight you changed to.";
+      return e.name+" — last time ("+e.date+"): "+e.sets.map(function(ss){return setTextDb(ss,eq2);}).join(", ")+". Next: "+nextText(e.sets,eq2,e.name)+". "+push;
     }
   }
   if(/next weight|how much|add weight|heavier|go up|increase|should i (add|go)|next (set|lift)/.test(s))return weightsText();
@@ -3212,9 +3293,9 @@ function addedExercisesFromRecord(w,exs){
     exs.forEach(function(ex){if(ex.name===a.name)inPlan=true;});
     if(inPlan)return;
     if(isRemovedAddedEx(w.dateISO,w.t,a.name))return;
-    var logged=[];
-    (w.ex||[]).forEach(function(e){if(e[0]===a.name)logged=logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));});
-    out.push({name:a.name,sets:a.sets||logged.length||3,reps:a.reps||10,note:"",logged:logged,added:true,muscle:a.muscle||muscleForExercise(a.name)});
+    var logged=[],feel="";
+    (w.ex||[]).forEach(function(e){if(e[0]===a.name){logged=logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));if(validFeeling(e[2]))feel=validFeeling(e[2]);}});
+    out.push({name:a.name,sets:a.sets||logged.length||3,reps:a.reps||10,note:"",feeling:feel,logged:logged,added:true,muscle:a.muscle||muscleForExercise(a.name)});
   });
   (w.ex||[]).forEach(function(e){
     var inPlan=false,already=false;
@@ -3223,7 +3304,7 @@ function addedExercisesFromRecord(w,exs){
     if(inPlan||already)return;
     if(isRemovedAddedEx(w.dateISO,w.t,e[0]))return;
     var last=e[1][e[1].length-1];
-    out.push({name:e[0],sets:e[1].length,reps:last?last[1]:10,note:"",logged:e[1].map(function(s){return{w:s[0],r:s[1]};}),added:true,muscle:muscleForExercise(e[0])});
+    out.push({name:e[0],sets:e[1].length,reps:last?last[1]:10,note:"",feeling:validFeeling(e[2]),logged:e[1].map(function(s){return{w:s[0],r:s[1]};}),added:true,muscle:muscleForExercise(e[0])});
   });
   return out;
 }
@@ -3281,12 +3362,9 @@ function earnedCards(){
     });
     if(!plan)plan=planExFor(cn);
     if(!plan)return;
-    var disp=displaySets({sets:last.sets,source:last.source},equipFor(cn));
-    if(!trainerNextWeight(disp))return;
-    var top=0;
-    disp.forEach(function(s){if(s[0]>top)top=s[0];});
-    if(top===0)return;
-    out.push({name:cn,sets:plan.sets,reps:plan.reps,top:top,next:top+5,lo:Math.max(1,plan.reps-2),eq:equipFor(cn),sortAt:Number(last.sortAt)||0});
+    var rec=nextWeightFor(cn,plan);
+    if(!rec||!(rec.weight>rec.working))return;
+    out.push({name:cn,sets:plan.sets,reps:plan.reps,top:rec.working,next:rec.weight,reason:rec.reason,lo:Math.max(1,plan.reps-2),eq:equipFor(cn),sortAt:Number(last.sortAt)||0});
   });
   out.sort(function(a,b){return b.sortAt-a.sortAt;});
   return out;
@@ -3297,7 +3375,7 @@ function muscleBalanceHtml(){
     earnedHtml+='<section class="card earned-card"><h2><button type="button" class="vehead" id="earned-toggle" aria-expanded="'+(state.earnedOpen?"true":"false")+'" aria-controls="earned-body"><b>You earned it</b><span>'+earned.length+' exercise'+(earned.length===1?"":"s")+'</span><span class="arr" id="earned-arrow" aria-hidden="true">'+(state.earnedOpen?"▲":"▼")+'</span></button></h2><div id="earned-body"'+(state.earnedOpen?"":" hidden")+'>';
     earned.forEach(function(c){
       earnedHtml+='<div class="earned-item"><p><b>'+esc(c.name)+' · '+c.sets+' × '+c.reps+' · <span class="earned-next">'+esc(weightText(c.next,c.eq))+'</span></b></p>'+
-      '<p class="mute">Every rep done at '+esc(weightText(c.top,c.eq))+'. '+esc(incrementText(c.eq))+'. Next: '+c.lo+' to '+c.reps+' reps.</p></div>';
+      '<p class="mute">'+(c.reason==="easy"?"Too easy, every planned rep done":"Held for a few weeks")+' at '+esc(weightText(c.top,c.eq))+'. '+esc(incrementText(c.eq))+'. Next: '+c.lo+' to '+c.reps+' reps.</p></div>';
     });
     earnedHtml+='</div></section>';
   }
@@ -3415,8 +3493,8 @@ function progressHtml(){
 
 /* Trainer feedback after a workout. Rule-based, from Soroush's real
    numbers only: sets done vs the plan, the best win vs last time (or
-   the +5 lb he earned: 12 or more reps on every weighted set, with
-   all the planned sets done), anything left out or short, cardio that
+   a real increase: Too easy with all planned reps, or the same
+   working weight held for a few weeks), anything short, cardio that
    day, one next-time focus, and recovery. It is worked out fresh from
    the saved record every time it is shown, so editing a workout fixes
    the feedback too, and nothing is stored. No prior numbers means no
@@ -3437,9 +3515,9 @@ function fbPriorSessions(w,name){
     if(w.id&&x.id===w.id)return;
     if(w.dateISO&&x.dateISO){if(!(x.dateISO<w.dateISO))return;}
     else if(!((Number(x.sortAt)||0)<(Number(w.sortAt)||0)))return;
-    var sets=null;
-    (x.ex||[]).forEach(function(e){if(!sets&&canonName(e[0])===cn&&e[1].length)sets=e[1];});
-    if(sets)out.push({dateISO:x.dateISO||"",sortAt:Number(x.sortAt)||0,source:x.source||"",sets:sets});
+    var entry=null;
+    (x.ex||[]).forEach(function(e){if(!entry&&canonName(e[0])===cn&&e[1].length)entry=e;});
+    if(entry)out.push({dateISO:x.dateISO||"",sortAt:Number(x.sortAt)||0,source:x.source||"",sets:entry[1],feeling:validFeeling(entry[2])});
   });
   out.sort(function(a,b){
     if(a.dateISO!==b.dateISO)return a.dateISO<b.dateISO?1:-1;
@@ -3474,17 +3552,20 @@ function feedbackData(w){
       var t=fbTopSet(displaySets({sets:p.sets,source:p.source},eq));
       if(t&&t[0]>priorTop)priorTop=t[0];
     });
-    var top=fbTopSet(cur),weighted=cur.filter(function(s){return s[0]>0;});
-    var earned=!!(top&&top[0]>0&&weighted.length&&ex.logged.length>=(Number(ex.sets)||1)&&
-      weighted.every(function(s){return s[1]>=12;}));
+    var top=fbTopSet(cur);
+    var sessions=priors.slice().reverse().map(function(p){
+      return {dateISO:p.dateISO,sets:displaySets({sets:p.sets,source:p.source},eq),feeling:p.feeling};
+    });
+    sessions.push({dateISO:w.dateISO||"",sets:cur,feeling:validFeeling(ex.feeling)});
+    var rec=nextWeightFromSessions(sessions,ex);
     return {ex:ex,i:i,eq:eq,cur:cur,last:last,top:top,lastTop:last?fbTopSet(last):null,
-      priorTop:priorTop,earned:earned};
+      priorTop:priorTop,rec:rec,earned:!!(rec&&rec.weight>rec.working)};
   });
   var wins=[];
   items.forEach(function(it){
     var name=it.ex.name;
     if(it.earned){
-      wins.push({it:it,score:100,text:name+": 12 or more reps on every weighted set (top "+weightText(it.top[0],it.eq)+"). You earned "+incrementText(it.eq)+" next time: "+weightText(it.top[0]+5,it.eq)+"."});
+      wins.push({it:it,score:100,text:name+": "+(it.rec.reason==="easy"?"too easy with all planned reps":"held "+weightText(it.rec.working,it.eq)+" for a few weeks")+". Next time "+weightText(it.rec.weight,it.eq)+"."});
     }else if(it.lastTop&&it.top[0]>0&&it.top[0]>it.lastTop[0]){
       wins.push({it:it,score:it.top[0]>it.priorTop?110:80,
         text:name+" "+weightText(it.top[0],it.eq)+" × "+it.top[1]+(it.top[0]>it.priorTop?" — your heaviest yet, ":" — ")+unitText(it.top[0]-it.lastTop[0])+" heavier than last time ("+weightText(it.lastTop[0],it.eq)+")."});
@@ -3530,7 +3611,7 @@ function feedbackData(w){
   var earnedIt=null;
   items.forEach(function(it){if(!earnedIt&&it.earned)earnedIt=it;});
   var focus;
-  if(earnedIt)focus=earnedIt.ex.name+" at "+weightText(earnedIt.top[0]+5,earnedIt.eq)+". Clean reps, no rushing.";
+  if(earnedIt)focus=earnedIt.ex.name+" at "+weightText(earnedIt.rec.weight,earnedIt.eq)+". Clean reps, no rushing.";
   else if(skipped.length)focus="Do "+skipped[0].name+" — all "+skipped[0].sets+" sets.";
   else if(short.length)focus="Finish "+short[0].name+": all "+short[0].sets+" sets.";
   else{
@@ -3541,6 +3622,11 @@ function feedbackData(w){
     if(below)focus=below.ex.name+": get every set to "+below.ex.reps+" reps before more weight.";
     else focus=items[0].ex.name+": same weight, try 1 more rep on the last set.";
   }
+  var felt=items.filter(function(it){return validFeeling(it.ex.feeling);});
+  if(felt.length)lines.push({label:"How it felt",text:felt.map(function(it){
+    var f=validFeeling(it.ex.feeling);
+    return it.ex.name+" "+(f==="easy"?"too easy":f==="ok"?"OK":"heavy")+" — next "+weightText(it.rec.weight,it.eq);
+  }).join("; ")+"."});
   lines.push({label:"Next time",text:focus});
   var wd=weekdayOfISO(w.dateISO);if(wd<0)wd=dow;
   var ni=(wd+1)%7,npi=planIndex(ni),nplan=npi>=0?currentWeek()[npi]:null;
@@ -3655,7 +3741,7 @@ function coachHtml(){
     cardioLine='<p class="coach-cardio"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p>";
   }else cardioLine="";
   var coachNote=doneToday?"Good work, Soroush. You did the hard part."
-    :plan?(plan.note+" Aim for 8–12 good reps. Hit 12 on every weighted set? Add "+incText()+" next time.")
+    :plan?(plan.note+" "+progressionRuleText())
     :"Recovery helps you grow.";
   var hero='<header class="coach-hero"><h1>My Coach</h1><p class="sub">Your personal trainer, Soroush.</p>'+
   '<div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div>'+
@@ -3742,7 +3828,7 @@ function bind(){
     HISTORY.forEach(function(w){if(!prior&&w.status==="in-progress"&&w.t===plan.title&&w.dateISO===iso)prior=w;});
     if(prior){
       exs.forEach(function(ex){prior.ex.forEach(function(e){
-        if(e[0]===ex.name)ex.logged=ex.logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));
+        if(e[0]===ex.name){ex.logged=ex.logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));if(validFeeling(e[2]))ex.feeling=validFeeling(e[2]);}
       });});
       exs=exs.concat(addedExercisesFromRecord(prior,exs));
     }
@@ -3961,10 +4047,6 @@ function bind(){
       toast("Set not saved — check your connection, then log or finish again.");
     });
   };
-  var wm=document.getElementById("w-minus");
-  if(wm)wm.onclick=function(){var inp=document.getElementById("in-w");if(!inp)return;var v=Number(inp.value)||0;inp.value=Math.max(0,Math.round((v-(weightUnit==="kg"?2.5:5))*10)/10);updateWsTotal();};
-  var wp=document.getElementById("w-plus");
-  if(wp)wp.onclick=function(){var inp=document.getElementById("in-w");if(!inp)return;var v=Number(inp.value)||0;inp.value=Math.round((v+(weightUnit==="kg"?2.5:5))*10)/10;updateWsTotal();};
   var inw=document.getElementById("in-w");
   if(inw)inw.addEventListener("input",function(){updateWsTotal();});
   var wst=document.getElementById("ws-toggle");
@@ -4000,7 +4082,7 @@ function bind(){
       var cn=canonName(ex.name),cur=equipFor(cn),kept=currentCanonicalWeight();
       var total=kept===""?"":canonicalTotalLb(kept,cur);
       cur.equip=b.getAttribute("data-equip");
-      if(cur.equip==="dumbbells")cur.mode=cur.count===1?"total":"each";else if(cur.mode!=="side")cur.mode="total";
+      if(cur.equip==="dumbbells")cur.mode=cur.count===1?"total":"each";else if(cur.equip==="fixed"||cur.mode!=="side")cur.mode="total";
       saveEquip(cn,cur);
       if(total!=="")state.keepW=String(canonicalFromTotalLb(total,cur));
       render();
@@ -4038,7 +4120,7 @@ function bind(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-del]"),function(b){
     b.onclick=function(){
       if(saveBlocked()){toast("Wrong copy of Lift Log — nothing was saved here.");return;}
-      state.workout.exercises[state.openEx].logged.splice(Number(b.getAttribute("data-del")),1);render();
+      var dex=state.workout.exercises[state.openEx];dex.logged.splice(Number(b.getAttribute("data-del")),1);if(!dex.logged.length)dex.feeling="";render();
       writeLocal();
       queueWorkoutSave("in-progress").then(function(){toast(state.sync==="local"?"Set removed and saved on this phone":"Set removed and saved");})
       .catch(function(err){
@@ -4047,12 +4129,19 @@ function bind(){
       });
     };
   });
-  Array.prototype.forEach.call(document.querySelectorAll("[data-restdef]"),function(b){
+  Array.prototype.forEach.call(document.querySelectorAll("[data-feel]"),function(b){
     b.onclick=function(){
-      var ex=state.workout&&state.openEx>=0?state.workout.exercises[state.openEx]:null;if(!ex)return;
+      if(saveBlocked()){toast("Wrong copy of Lift Log — nothing was saved here.");return;}
+      var ex=state.workout&&state.openEx>=0?state.workout.exercises[state.openEx]:null;
+      if(!ex||!ex.logged.length)return;
       var kept=currentCanonicalWeight();if(kept!=="")state.keepW=String(kept);
-      restBy[ex.name]=Math.max(15,restFor(ex)+(Number(b.getAttribute("data-restdef"))||0));saveRestBy();
-      render();
+      var f=b.getAttribute("data-feel");
+      ex.feeling=validFeeling(ex.feeling)===f?"":f;
+      render();writeLocal();
+      queueWorkoutSave("in-progress").catch(function(err){
+        state.sync=localAvailable?"local":"error";console.error("Lift Log feeling save failed",err);
+        toast("Could not save that change — check your connection.");
+      });
     };
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-rest]"),function(b){
@@ -4272,7 +4361,9 @@ function workoutDocData(record){
     dateISO:record.dateISO||dateISOOf(parseDateLabel(record.d)),
     title:record.t,
     exercises:record.ex.map(function(ex){
-      return {name:ex[0],sets:ex[1].map(function(set){return{weight:Number(set[0])||0,reps:Number(set[1])||0};})};
+      var o={name:ex[0],sets:ex[1].map(function(set){return{weight:Number(set[0])||0,reps:Number(set[1])||0};})};
+      if(validFeeling(ex[2]))o.feeling=validFeeling(ex[2]);
+      return o;
     }),
     addedExercises:(record.addedEx||[]).map(function(a){
       return {name:String(a.name||""),sets:Number(a.sets)||0,reps:Number(a.reps)||0,muscle:String(a.muscle||"")};
@@ -4334,7 +4425,9 @@ function docToWorkout(doc){
     t:String(data.title||"Workout"),
     ex:exercises.map(function(ex){
       var sets=Array.isArray(ex.sets)?ex.sets:[];
-      return [String(ex.name||"Exercise"),sets.map(function(set){return[Number(set.weight)||0,Number(set.reps)||0];})];
+      var o=[String(ex.name||"Exercise"),sets.map(function(set){return[Number(set.weight)||0,Number(set.reps)||0];})];
+      if(validFeeling(ex.feeling))o.push(validFeeling(ex.feeling));
+      return o;
     }),
     source:String(data.source||""),
     status:String(data.status||"finished"),
@@ -4669,7 +4762,11 @@ function workoutRecordFromState(status){
   var w=state.workout,exercises=[],added=[],now=new Date();
   w.exercises.forEach(function(ex){
     if(ex.added)added.push({name:ex.name,sets:ex.sets,reps:ex.reps,muscle:ex.muscle||null});
-    if(ex.logged.length)exercises.push([ex.name,ex.logged.map(function(s){return[Number(s.w)||0,Number(s.r)||0];})]);
+    if(ex.logged.length){
+      var entry=[ex.name,ex.logged.map(function(s){return[Number(s.w)||0,Number(s.r)||0];})];
+      if(validFeeling(ex.feeling))entry.push(validFeeling(ex.feeling));
+      exercises.push(entry);
+    }
   });
   var rec={id:w.id||null,d:dateLabelOf(new Date(w.sortAt||now.getTime()),true),
     dateISO:w.dateISO||dateISOOf(now),sortAt:w.sortAt||now.getTime(),
@@ -4761,7 +4858,7 @@ function adoptInProgressIntoState(){
   });
   if(!prior)return false;
   state.workout.exercises.forEach(function(ex){prior.ex.forEach(function(e){
-    if(e[0]===ex.name)ex.logged=ex.logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));
+    if(e[0]===ex.name){ex.logged=ex.logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));if(validFeeling(e[2]))ex.feeling=validFeeling(e[2]);}
   });});
   state.workout.exercises=state.workout.exercises.concat(addedExercisesFromRecord(prior,state.workout.exercises));
   state.workout.id=prior.id;state.workout.sortAt=prior.sortAt||state.workout.sortAt;
@@ -4861,7 +4958,7 @@ function loSessionMetric(w,disp){
   var reps=0,min=null;
   rel.forEach(function(s){reps+=Number(s[1])||0;if(min===null||Number(s[1])<min)min=Number(s[1])||0;});
   return {dateISO:recordDateISO(w),sortAt:Number(w.sortAt)||0,source:(!w.source||w.source==="seed")?"seed":"app",
-    disp:disp,sets:rel,top:top,reps:reps,min:min||0,weighted:top>0,
+    disp:disp,sets:rel,top:top,working:workingWeight(disp),reps:reps,min:min||0,weighted:top>0,
     all12:rel.length>0&&rel.every(function(s){return Number(s[1])>=12;})};
 }
 function loSessions(ex){
@@ -4892,21 +4989,21 @@ function loTrend(ex){
   var kind="holding";
   if(recent.length<2)kind="insufficient";
   else{
-    var sameTop=recent.every(function(s){return s.top===last.top;});
+    var sameTop=recent.every(function(s){return s.working===last.working;});
     var repsList=recent.map(function(s){return s.reps;});
     var repRange=Math.max.apply(null,repsList)-Math.min.apply(null,repsList);
     /* A genuine plateau, not one flat day: 3 comparable sessions over
        at least 14 days (three weekly hits), same top weight, no rep
        gain, and the +5 lb rule not already earned. */
     if(recent.length>=3&&span>=14&&sameTop&&last.reps<=first.reps&&repRange<=2&&!last.all12)kind="plateau";
-    else if(last.top>first.top||(last.top===first.top&&last.reps>first.reps+1&&last.reps>=prev.reps))kind="progressing";
-    else if(last.top<first.top||(last.top===first.top&&last.reps<prev.reps-1))kind="rep-drop";
+    else if(last.working>first.working||(last.working===first.working&&last.reps>first.reps+1&&last.reps>=prev.reps))kind="progressing";
+    else if(last.working<first.working||(last.working===first.working&&last.reps<prev.reps-1))kind="rep-drop";
   }
   return {kind:kind,sessions:recent,all:all,latest:last,span:span};
 }
 function loSessionText(s,eq){
   var reps=s.sets.map(function(x){return x[1];}).join(", ");
-  return s.weighted?(weightText(s.top,eq)+" ("+reps+")"):("bodyweight ("+reps+")");
+  return s.weighted?(weightText(s.working,eq)+" ("+reps+")"):("bodyweight ("+reps+")");
 }
 function loTrendText(tr,eq){
   if(!tr)return "";
@@ -4924,10 +5021,11 @@ function loRecommendation(ex){
   var tr=loTrend(ex);
   if(!tr)return null;
   if(!tr.latest.weighted)return {weight:0,trend:tr};
-  var earned=trainerNextWeight(tr.latest.disp);
-  if(earned)return {weight:earned.weight,trend:tr,earned:true};
-  if(tr.kind==="plateau")return {weight:loResetWeight(tr.latest.top),trend:tr,reset:true};
-  return {weight:tr.latest.top,trend:tr};
+  var rec=nextWeightFor(ex.name,ex);
+  if(!rec)return {weight:tr.latest.working,trend:tr};
+  if(rec.weight>rec.working)return {weight:rec.weight,trend:tr,earned:true,reason:rec.reason};
+  if(tr.kind==="plateau"&&rec.reason==="keep")return {weight:loResetWeight(rec.working),trend:tr,reset:true};
+  return {weight:rec.weight,trend:tr,reason:rec.reason,feeling:rec.feeling};
 }
 function loWeightLine(ex){
   if(!ex)return "";
@@ -4946,10 +5044,10 @@ function loWeightLine(ex){
     if(tr.kind==="plateau")return line+" Same reps across 3 sessions. Keep bodyweight, slow the lower, pause briefly, and aim for 1 more total rep.";
     return line+" Stay bodyweight and build every set to 12 clean reps.";
   }
-  if(rec.earned)return line+" Every weighted set reached 12, so use "+weightText(rec.weight,eq)+" ("+incrementText(eq)+"). Target "+ex.reps+" controlled reps.";
-  if(rec.reset)return line+" Same top weight and no rep gain over "+tr.span+" days. Reset to "+weightText(rec.weight,eq)+" (about 10% less), rebuild clean reps, then climb again.";
+  if(rec.earned)return line+(rec.reason==="easy"?" Too easy with all planned reps, so use ":" Held for a few weeks, so try ")+weightText(rec.weight,eq)+" ("+incrementText(eq)+"). Target "+ex.reps+" controlled reps.";
+  if(rec.reset)return line+" Same working weight and no rep gain over "+tr.span+" days. Reset to "+weightText(rec.weight,eq)+" (about 10% less), rebuild clean reps, then climb again.";
   if(tr.kind==="rep-drop")return line+" No increase after a rep drop. Stay at "+weightText(rec.weight,eq)+" and beat last time's total reps first.";
-  return line+" Stay at "+weightText(rec.weight,eq)+". Use "+incrementText(eq)+" only after 12 reps on every weighted set.";
+  return line+" Stay at "+weightText(rec.weight,eq)+". "+progressionRuleText();
 }
 function loWhyText(ex){
   if(!ex)return "Open or name an exercise first, then ask why.";
@@ -4957,8 +5055,9 @@ function loWhyText(ex){
   if(!rec)return ex.name+": no logged history yet, so the first session sets the baseline. Light warm-up, then a weight you can control for "+ex.reps+" reps with 2–3 good reps left.";
   if(rec.today)return ex.name+": you already logged "+loLoggedText(ex,eq)+" today. I keep the same load so the sets stay comparable; change it only if form breaks down.";
   var tr=rec.trend;
-  var why=rec.earned?"the "+incrementText(eq)+" rule is earned: 12 or more reps on every weighted set":
-    rec.reset?"3 comparable sessions over "+tr.span+" days show the same top weight and no rep gain, so a small reset gives you room to rebuild":
+  var why=rec.earned?(rec.reason==="easy"?"you tapped Too easy and finished all planned reps":"you held the same working weight for a few weeks"):
+    rec.feeling?"your "+(rec.feeling==="heavy"?"Heavy":rec.feeling==="ok"?"OK":"Too easy")+" tap governs next time":
+    rec.reset?"3 comparable sessions over "+tr.span+" days show the same working weight and no rep gain, so a small reset gives you room to rebuild":
     tr.kind==="rep-drop"?"reps dropped last time, and adding weight on a drop usually makes form worse":
     tr.kind==="insufficient"?"there is only 1 comparable session, so I will not invent a trend":
     "the trend does not justify a jump yet; more clean reps come first";
@@ -5250,19 +5349,19 @@ function loTooHeavyText(ex){
   return ex.name+": drop to "+weightText(lighter,eq)+" for the next set, take the full "+fmtT(restFor(ex))+" rest, and keep controlled reps. If form still breaks down, end the exercise. Sharp pain means stop.";
 }
 function loTooEasyText(ex){
-  if(!ex)return "Finish the planned sets clean. Add "+incText()+" next time only after 12 reps on every weighted set.";
+  if(!ex)return "Finish the planned sets clean. "+progressionRuleText();
   var eq=equipFor(ex.name),rec=loRecommendation(ex);
   if(rec&&rec.earned)return ex.name+": the increase is earned. Use "+weightText(rec.weight,eq)+", controlled reps, no extra jump.";
-  return ex.name+": do not jump mid-plan. Finish every weighted set at 12 clean reps first; then "+incrementText(eq)+" next time. Today, slow the lower and pause briefly if reps are easy.";
+  return ex.name+": do not jump mid-plan. Finish all planned reps, tap Too easy, and next time goes a little heavier. Today, slow the lower and pause briefly if reps are easy.";
 }
 function loNextWeekText(ex,ctx){
   if(!ex)return "Next workout: "+loNextWorkoutText()+". Keep the plan; progress only what the log earns.";
   var eq=equipFor(ex.name);
   if(ex.logged&&ex.logged.length>=ex.sets){
-    var disp=ex.logged.map(function(s){return [s.w,s.r];}),earned=trainerNextWeight(disp),top=0;
-    disp.forEach(function(s){if(Number(s[0])>top)top=Number(s[0]);});
-    if(earned)return ex.name+" next time: "+weightText(earned.weight,eq)+". Today earned "+incrementText(eq)+" with 12 or more on every weighted set.";
-    if(top>0)return ex.name+" next time: stay at "+weightText(top,eq)+" and beat today's total reps. "+incrementText(eq)+" only after 12 on every weighted set.";
+    var sessions=exerciseSessions(ex.name);
+    sessions.push({dateISO:dateISOOf(today),sets:ex.logged.map(function(s){return [Number(s.w)||0,Number(s.r)||0];}),feeling:validFeeling(ex.feeling)});
+    var rec=nextWeightFromSessions(sessions,ex);
+    if(rec&&rec.working)return ex.name+" next time: "+weightText(rec.weight,eq)+". "+(rec.weight>rec.working?"A little heavier is earned.":"Keep the weight you changed to.");
   }
   return ex.name+" next time: "+loWeightLine(ex);
 }
