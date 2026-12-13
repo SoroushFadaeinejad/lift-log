@@ -667,7 +667,7 @@ var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx
    back to the Phase 1 default when Firebase is unreachable. */
 var PHASE_LEN_WEEKS=8, PHASE_SUGGEST_AFTER_WEEKS=6;
 var phaseState={number:1,startISO:"2026-11-30",snoozedUntilISO:null};
-var restTimer=null,cardioTimer=null;
+var restTimer=null;
 /* Rest timer (auto-start). restFor: saved per-exercise override, else
    the muscle group time (see REST_DEFAULTS below), else 90s.
    Overrides persist in localStorage under "liftlog-restBy". The fixed
@@ -1753,14 +1753,8 @@ function phaseSnoozed(){return !!(phaseState.snoozedUntilISO&&dateISOOf(today)<p
 function phaseSuggestionDue(){return phaseWeeksElapsed()>=PHASE_SUGGEST_AFTER_WEEKS&&!phaseSnoozed();}
 function currentWeek(){return phaseState.number>=2?WEEK2:WEEK;}
 function savePhaseState(){if(!firebaseDb||!firebaseUid){phaseDirtyLocal=true;writeLocal();return Promise.resolve();}return waitForFirebase().then(function(){return userRef().collection("meta").doc("state").set({phase:{number:phaseState.number,startISO:phaseState.startISO,snoozedUntilISO:phaseState.snoozedUntilISO||null},updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}).then(function(){phaseDirtyLocal=false;writeLocal();}).catch(function(err){phaseDirtyLocal=true;writeLocal();console.error("Lift Log phase save failed",err);});}
-function cardioToday(){
-  var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null;
-  if(!plan)return null; /* Rest day: no cardio assignment. Manual logging stays available. */
-  if(/glutes|legs/i.test(plan.title))return{type:"Stationary Cycling",minutes:10,intensity:"easy",detail:"Leg day is hard work. Keep cardio short and easy, after lifting."};
-  var pw=phaseWeeksElapsed(), ph=pw%4;
-  if(ph===2)return{type:"StairMaster",minutes:25,intensity:"moderate",detail:"Steady pace. Stand tall. Try not to hold the rails."};
-  return{type:"Incline Treadmill Walk",minutes:30,intensity:"moderate",detail:"Incline 8–10% at 3.0–3.5 mph. Try not to hold the rails."};
-}
+/* No cardio assignment in Lift Log (Soroush, Dec 13, 2026: removed the
+   TODAY cardio card and timer). Manual Log cardio and history stay. */
 function cardioPaceText(minutes,distanceMiles){
   minutes=Number(minutes)||0;distanceMiles=Number(distanceMiles)||0;
   if(!(minutes>0&&distanceMiles>0))return "";
@@ -1915,7 +1909,6 @@ function doneMessageHtml(plan,doneRec){
 }
 function planHtml(){
   var idx=planIndex(state.selected), plan=idx>=0?currentWeek()[idx]:null;
-  var ct=cardioToday();
   var doneSel=completedForDateISO(dayDateISO(state.selected));
   var h='<header class="tab-hero"><h1>Your week</h1>'+noticeHtml()+"</header>";
   var prog=inProgressWorkout();
@@ -1943,8 +1936,7 @@ function planHtml(){
     '<button class="btn wide" id="undo-rest">Undo rest day</button></section>';
   }else{
     h+='<section class="card coach"><p class="tip">'+selName+"</p><p class='say'>"+esc(plan.title)+"</p>"+
-    '<p class="mute">'+esc(plan.note)+"</p>"+
-    (state.selected===dow&&ct?'<p class="small"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p>":"");
+    '<p class="mute">'+esc(plan.note)+"</p>";
     if(doneSel){
       h+=doneMessageHtml(plan,doneSel)+
       '<button class="btn ghost wide" id="view-edit">✓ View / edit</button></section>';
@@ -2075,15 +2067,10 @@ function workoutHtml(){
   return h;
 }
 function cardioHtml(){
-  var ct=cardioToday();
-  var defaultType=ct?ct.type:"Stationary Cycling";
-  var defaultMinutes=ct?ct.minutes:"";
-  var defaultIntensity=ct?ct.intensity:"moderate";
+  var defaultType="Stationary Cycling";
+  var defaultMinutes="";
+  var defaultIntensity="moderate";
   var h='<header class="tab-hero"><h1>Cardio <span class="emo">❤️</span></h1><p class="sub">Good for your heart. Easy does it.</p>'+(watchSyncReady?'<p class="small mute">Apple Watch connected. Gym cardio comes here automatically.</p>':"")+noticeHtml()+"</header>"+feedbackHtml(justFinishedWorkout())+
-  (ct?'<section class="card coach"><p class="tip">Today</p><p class="say">'+esc(ct.type)+"</p>"+
-  '<p class="mute">'+ct.minutes+" min · "+ct.intensity+". "+esc(ct.detail)+"</p>"+
-  '<div class="row cardio-timer-row"><span class="timer" id="cardio-t">'+fmtT(state.cardioSec)+'</span>'+
-  '<button class="btn" id="cardio-timer">'+(state.cardioRunning?"Pause":"Start timer")+"</button></div></section>":"")+
   '<section class="card"><h2>Log cardio</h2><div class="log">'+
   '<label style="grid-column:1/-1">Type<select aria-label="Cardio type" id="c-type">'+CARDIO_TYPES.map(function(t){return '<option'+(t===defaultType?" selected":"")+">"+esc(t)+"</option>";}).join("")+"</select></label>"+
   '<label>Minutes<input aria-label="Cardio minutes" id="c-min" type="number" inputmode="decimal" min="0" step="any" value="'+esc(defaultMinutes)+'" placeholder="30" /></label>'+
@@ -2967,7 +2954,6 @@ function greetingText(){
 }
 function todayText(){
   var idx=planIndex(dow),plan=idx>=0?currentWeek()[idx]:null;
-  var ct=cardioToday();
   var w=trainerWeek(),td=w.td;
   var lines=[];
   if(!plan){
@@ -2985,7 +2971,6 @@ function todayText(){
   plan.groups.forEach(function(g){g.exercises.forEach(function(e){exs.push(e.name+" "+e.sets+"x"+e.reps);});});
   lines.push(exs.join(", ")+".");
   lines.push(progressionRuleText());
-  lines.push("Cardio today: "+ct.type+", "+ct.minutes+" min ("+ct.intensity+").");
   return lines.join("\n");
 }
 function skippedText(){
@@ -3043,9 +3028,7 @@ function tomorrowText(){
   return lines.join("\n");
 }
 function trainerCardioText(){
-  var ct=cardioToday();
-  if(!ct)return "No cardio is assigned today. It is your rest day. You can log cardio manually if you do it.";
-  return "Cardio today: "+ct.type+", "+ct.minutes+" min ("+ct.intensity+"). "+(ct.detail||"");
+  return "No cardio assignment in Lift Log. Do the cardio that fits your day, and log it manually here if you want it in your history.";
 }
 function answerTrainer(q){
   var raw=String(q||"").trim();
@@ -3724,7 +3707,7 @@ function coachShortFeedback(tw,plan,doneToday,ip){
   return lines.join(" ");
 }
 function coachHtml(){
-  var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null, ct=cardioToday(), doneToday=completedForDateISO(dateISOOf(today));
+  var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null, doneToday=completedForDateISO(dateISOOf(today));
   var sets=0;HISTORY.forEach(function(w){sets+=histSets(w);});
   var cmin=0;CARDIO_HISTORY.forEach(function(c){cmin+=Number(c.minutes)||0;});
   var j='<section class="card journal-card"><h2><button type="button" class="journal-toggle" id="journal-toggle" aria-expanded="'+(state.journalOpen?"true":"false")+'" aria-controls="journal-body"><span>Journal</span><span class="journal-action"><span id="journal-action-label">'+(state.journalOpen?"Hide":"Show")+'</span> <span class="journal-chev" aria-hidden="true">▾</span></span></button></h2>'+
@@ -3743,8 +3726,6 @@ function coachHtml(){
     var cmins=0,ctypes=[];
     cardioDone.forEach(function(c){cmins+=Number(c.minutes)||0;if(ctypes.indexOf(c.type)<0)ctypes.push(c.type);});
     cardioLine='<p class="coach-cardio"><b>Cardio done:</b> '+esc(fbJoin(ctypes))+" · "+fbLb(cmins)+" min</p>";
-  }else if(ct){
-    cardioLine='<p class="coach-cardio"><b>Cardio:</b> '+esc(ct.type)+" · "+ct.minutes+" min</p>";
   }else cardioLine="";
   var coachNote=doneToday?"Good work, Soroush. You did the hard part."
     :plan?(plan.note+" "+progressionRuleText())
@@ -4182,14 +4163,6 @@ function bind(){
       console.error("Lift Log workout save failed",err);
       toast("Could not save. Check your connection and tap Finish again.");
     });
-  };
-  var ctl=document.getElementById("cardio-timer");
-  if(ctl)ctl.onclick=function(){
-    state.cardioRunning=!state.cardioRunning;
-    if(state.cardioRunning){
-      cardioTimer=setInterval(function(){state.cardioSec++;var e=document.getElementById("cardio-t");if(e)e.textContent=fmtT(state.cardioSec);},1000);
-    }else if(cardioTimer)clearInterval(cardioTimer);
-    render();
   };
   var cl=document.getElementById("c-log");
   if(cl)cl.onclick=function(){
