@@ -590,6 +590,28 @@ body:has(#rest:not([hidden])) main{padding-bottom:calc(196px + max(env(safe-area
  .pweek span{white-space:normal;line-height:1.1;font-size:10px}
 }
 @media(max-width:380px){nav{left:calc(10px + env(safe-area-inset-left,0px));right:calc(10px + env(safe-area-inset-right,0px))}}
+/* Approved Dec 15, 2026 one-screen exercise card: done sets, next/left
+   and Log set together; existing long text closed below. Same design. */
+.plan-tab .excard{padding:16px}
+.plan-tab .excard .exhead{min-height:52px;padding-bottom:2px}
+.plan-tab .excard .sets{margin-top:8px;padding:2px 10px}
+.plan-tab .excard .sets li{padding:1px 0;gap:8px}
+.plan-tab .excard .sets li span{width:48px}
+.plan-tab .excard .sets li button{width:40px;height:40px;min-height:40px}
+.ex-next{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:12px 2px 0}
+.ex-next b{font-size:18px}
+.ex-next span{color:var(--acc2);font-weight:800;white-space:nowrap}
+.plan-tab .excard .weight-log{margin-top:6px}
+.plan-tab .excard .feel{margin-top:10px;padding-top:10px}
+.plan-tab .excard .feel-q{font-size:15px;margin:0 0 6px}
+.plan-tab .excard .feel-btn{min-height:44px}
+.ex-links{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;margin-top:8px;color:var(--mute)}
+.plan-tab .ex-links button{width:auto;min-height:44px;padding:4px 3px;border:0;background:none;box-shadow:none;color:var(--mute);font-size:13px;font-weight:700;white-space:nowrap}
+.ex-last{margin-top:4px}
+.ex-last .ex-cue{margin:8px 0 0;color:#D9E4FF;line-height:1.5}
+.plan-tab .excard .weight-log label{display:flex;flex-direction:column;white-space:nowrap}
+.cardio-suggestion{margin:14px 2px 0;font-size:16px;line-height:1.45}.cardio-suggestion b{color:var(--acc2)}
+@media(max-width:360px){.plan-tab .excard{padding:14px}.plan-tab .excard .weight-log{gap:7px;grid-template-columns:minmax(0,1.25fr) minmax(0,.65fr) auto}.plan-tab .excard .sets{padding:2px 8px}.plan-tab .excard .sets li span{width:42px;font-size:13px}.plan-tab .excard .sets li b{font-size:14px;white-space:nowrap}.plan-tab .excard .sets li button{width:36px;height:36px;min-height:36px}.plan-tab .ex-links button{font-size:12px;padding:4px 2px}}
 </style>
 </head>
 <body>
@@ -702,7 +724,7 @@ HISTORY.forEach(function(w,i){
 });
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c,i){var dt=parseDateLabel(c[0]);return{id:"seed-cardio-"+dateISOOf(dt)+"-"+slugify(c[1]),d:c[0],dateISO:dateISOOf(dt),sortAt:dt.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};});
 var BODY_WEIGHTS=[{id:"seed-body-weight-2026-12-04",d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
-var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,keepW:"",phasePreview:false,keepAwake:false,addEx:{q:"",sets:3,reps:10,muscle:"Auto"},removeConfirmEx:-1,
+var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,lastOpen:false,keepW:"",keepR:"",phasePreview:false,keepAwake:false,addEx:{q:"",sets:3,reps:10,muscle:"Auto"},removeConfirmEx:-1,
   bodyWeight:"",aiQ:"",trainerAnswer:"",cardioType:"StairMaster",cardioMoreTypesOpen:false,cardioMoreDetailsOpen:false,cardioSec:0,cardioRunning:false,journalOpen:false,earnedOpen:false,justFinished:null,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
@@ -2014,10 +2036,10 @@ function workoutHtml(){
     var isDone=ex.logged.length>=ex.sets;
     if(state.openEx===i){
       var imgs=FORM[ex.name]||[];
-      var eq=equipFor(ex.name);
+      var eq=gymEquip(equipFor(ex.name));
       h+='<section class="card excard">';
-      var headHtml='<button class="exhead'+(isDone?" done":"")+'" data-ex="'+i+'" aria-expanded="true"><span class="n">'+(isDone?"✓":(i+1))+'</span>'+
-      '<span class="t"><b>'+esc(ex.name)+"</b><small>"+ex.sets+" sets × "+ex.reps+" reps"+(ex.note?" · "+esc(ex.note):"")+"</small></span>"+
+      var headHtml='<button class="exhead'+(isDone?" done":"")+'" data-ex="'+i+'" aria-expanded="true">'+
+      '<span class="t"><b>'+esc(ex.name)+"</b><small>"+ex.sets+" sets × "+ex.reps+" reps</small></span>"+
       '<span class="s">'+ex.logged.length+"/"+ex.sets+'</span><span class="arr">▲</span></button>';
       if(ex.added){
         /* Added exercises (not in the plan) can be taken back out, with a
@@ -2038,42 +2060,53 @@ function workoutHtml(){
       '<span class="s">'+ex.logged.length+"/"+ex.sets+"</span></button>";
     }
     if(state.openEx===i){
-      if(CUES[ex.name])h+='<p style="margin-top:0">'+esc(CUES[ex.name])+"</p>";
-      if(imgs.length){
-        h+='<button class="chip" id="form-btn">'+(state.showForm?"Hide form":"Show form")+"</button>";
-        if(state.showForm)h+='<div class="imgs">'+imgs.map(function(f){return '<img src="'+FORM_IMG[f]+'" alt="'+esc(ex.name)+' form" loading="lazy" />';}).join("")+"</div>";
-      }
       if(ex.logged.length){
         h+='<ul class="sets">'+ex.logged.map(function(s,j){
-          var lw=esc(setTextDb([s.w,s.r],eq));
-          return "<li><span>Set "+(j+1)+"</span><b>"+lw+' reps</b><button data-del="'+j+'" aria-label="Delete set '+(j+1)+'">×</button></li>';
+          var lw=esc(gymSetText([s.w,s.r],eq));
+          return "<li><span>Set "+(j+1)+"</span><b>"+lw+'</b><button data-del="'+j+'" aria-label="Delete set '+(j+1)+'">×</button></li>';
         }).join("")+"</ul>";
       }
       var last=ex.logged[ex.logged.length-1];
       var prev=lastSessionFor(ex.name);
       var disp=prev?displaySets(prev,eq):null;
-      var suggestion=(!last&&disp)?nextWeightFor(ex.name,ex):null;
-      var suggestionApplied=!!(suggestion&&state.keepW==="");
-      var canonicalPrefill=state.keepW!==""?Number(state.keepW):(last?Number(last.w):(suggestion?suggestion.weight:(disp?disp[disp.length-1][0]:"")));
-      var prefill=canonicalPrefill===""?"":canonicalToInput(canonicalPrefill,eq);
+      var suggestion=disp?nextWeightFor(ex.name,ex):null;
+      var topWeights=suggestion&&suggestion.topPlan?suggestion.topPlan.weights:null;
+      var followsTop=!!(topWeights&&ex.logged.length<topWeights.length&&ex.logged.every(function(x,j){return Number(x.w)===Number(topWeights[j]);}));
+      var suggestionApplied=!!(suggestion&&state.keepW===""&&(!last||followsTop));
+      var canonicalPrefill=state.keepW!==""?Number(state.keepW):(followsTop?topWeights[ex.logged.length]:(last?Number(last.w):(suggestion?suggestion.weight:(disp?disp[disp.length-1][0]:""))));
+      var prefill=canonicalPrefill===""?"":canonicalToGymInput(canonicalPrefill,eq);
+      var lastHtml="";
+      if(ex.note)lastHtml+='<p class="small mute" style="margin:8px 0 0">'+esc(ex.note)+"</p>";
+      if(CUES[ex.name])lastHtml+='<p class="ex-cue">'+esc(CUES[ex.name])+"</p>";
       if(prev){
         var pd=parseDateLabel(prev.date);
-        h+='<p class="small mute" style="margin:12px 0 0">Last time, '+esc(MONTH_SHORT[pd.getMonth()]+" "+pd.getDate())+" ("+esc(daysAgoLabel(prev.date))+"): "+esc(disp.map(function(s){return setTextDb(s,eq);}).join(", "))+"</p>";
-        h+='<p class="tip" style="margin-top:6px">'+esc(lastSessionTip(ex,{sets:disp}))+"</p>";
-        if(suggestionApplied&&suggestion.weight!==suggestion.working)h+='<p class="small mute" style="margin:4px 0 0">'+(suggestion.weight>suggestion.working?"You earned it — try ":"Trainer suggestion filled in: ")+esc(weightText(suggestion.weight,eq))+(suggestion.weight>suggestion.working?", filled in":"")+'. You can change it.</p>';
+        lastHtml+='<p class="small mute" style="margin:12px 0 0">Last time, '+esc(MONTH_SHORT[pd.getMonth()]+" "+pd.getDate())+" ("+esc(daysAgoLabel(prev.date))+"): "+esc(disp.map(function(s){return gymSetText(s,eq);}).join(", "))+"</p>";
+        lastHtml+='<p class="tip" style="margin-top:6px">'+esc(lastSessionTip(ex,{sets:disp},eq))+"</p>";
+        if(suggestionApplied&&!followsTop&&suggestion.weight!==suggestion.working)lastHtml+='<p class="small mute" style="margin:4px 0 0">'+(suggestion.weight>suggestion.working?"You earned it — try ":"Trainer suggestion filled in: ")+esc(gymWeightText(suggestion.weight,eq))+(suggestion.weight>suggestion.working?", filled in":"")+'. You can change it.</p>';
       }
+      var doneCount=ex.logged.length,planSets=Number(ex.sets)||0,setsLeft=Math.max(0,planSets-doneCount);
+      var nextLabel=doneCount<planSets?"Next: Set "+(doneCount+1):(doneCount===planSets?"All done":"Extra set "+(doneCount+1));
+      /* Reps he changed to stay: typed reps survive a re-render, and
+         after logging, the next set uses the reps just logged (6 -> 8
+         stays 8), not the planned reps again. Plan text is unchanged. */
+      var repsPrefill=state.keepR!==""?state.keepR:(last&&Number(last.r)>0?last.r:ex.reps);
+      h+='<div class="ex-next"><b>'+esc(nextLabel)+'</b><span>'+setsLeft+' left</span></div>';
       h+='<div class="log weight-log">'+
-      '<label>'+esc(weightInputLabel(eq))+'<input aria-label="Weight" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" data-rendered="'+esc(prefill)+'" data-canonical="'+esc(canonicalPrefill)+'" placeholder="0" /></label>'+
-      '<label>Reps<input aria-label="Reps" id="in-r" inputmode="numeric" type="number" min="0" step="1" value="'+ex.reps+'" /></label>'+
+      '<label>'+esc(gymInputLabel(eq))+'<input aria-label="Weight" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" data-rendered="'+esc(prefill)+'" data-canonical="'+esc(canonicalPrefill)+'" placeholder="0" /></label>'+
+      '<label>Reps<input aria-label="Reps" id="in-r" inputmode="numeric" type="number" min="0" step="1" value="'+esc(repsPrefill)+'" /></label>'+
       '<button class="btn" id="log-set">Log set</button></div>'+
-      '<p class="small mute weight-live" id="ws-live" aria-live="polite">'+(canonicalPrefill===""?"":weightLiveHtml(canonicalPrefill,eq))+'</p>'+
       feelingHtml(ex);
-      if(eq.equip==="barbell"){
-        h+='<div style="margin-top:12px"><button class="chip" id="plates-toggle" type="button" aria-expanded="'+(state.showPlates?"true":"false")+'">'+(state.showPlates?"Hide plates ▾":"Show plates ▸")+'</button>'+
-        (state.showPlates?'<div id="plates-body">'+platesHtml(Number(canonicalPrefill)||0,eq)+'</div>':"")+'</div>';
-      }
-      h+='<div style="margin-top:14px"><button class="ws-toggle" id="ws-toggle" type="button" aria-expanded="'+(state.wsOpen?"true":"false")+'">⚙️ Weight setup: '+esc(wsSummary(eq))+'</button>'+
-      (state.wsOpen?'<div id="ws-body">'+
+      var exLinks=[];
+      if(imgs.length)exLinks.push('<button id="form-btn" type="button">'+(state.showForm?"Hide form":"Show form")+'</button>');
+      if(lastHtml)exLinks.push('<button id="last-toggle" type="button" aria-expanded="'+(state.lastOpen?"true":"false")+'">Last time '+(state.lastOpen?"▾":"▸")+'</button>');
+      exLinks.push('<button class="ws-toggle" id="ws-toggle" type="button" aria-expanded="'+(state.wsOpen?"true":"false")+'">⚙️ Weight setup '+(state.wsOpen?"▾":"▸")+'</button>');
+      h+='<div class="ex-links">'+exLinks.join('<span aria-hidden="true">·</span>')+'</div>';
+      if(imgs.length&&state.showForm)h+='<div class="imgs">'+imgs.map(function(f){return '<img src="'+FORM_IMG[f]+'" alt="'+esc(ex.name)+' form" loading="lazy" />';}).join("")+"</div>";
+      if(lastHtml&&state.lastOpen)h+='<div class="ex-last" id="last-body">'+lastHtml+'</div>';
+      h+=(state.wsOpen?'<div id="ws-body">'+
+      '<p class="small mute" style="margin:8px 0 0">'+esc(wsSummary(eq))+'</p>'+
+      (eq.equip==="barbell"?'<div style="margin-top:10px"><button class="chip" id="plates-toggle" type="button" aria-expanded="'+(state.showPlates?"true":"false")+'">'+(state.showPlates?"Hide plates ▾":"Show plates ▸")+'</button>'+
+        (state.showPlates?'<div id="plates-body">'+platesHtml(Number(canonicalPrefill)||0,eq)+'</div>':"")+'</div>':"")+
       '<p class="small mute" style="margin:10px 0 6px">Equipment</p>'+
       '<div class="chips">'+
       '<button class="chip'+(eq.equip==="barbell"?" sel":"")+'" data-equip="barbell" type="button">Barbell</button>'+
@@ -2091,8 +2124,7 @@ function workoutHtml(){
       [45,35,25,15].map(function(b){return '<button class="chip'+(eq.barLb===b?" sel":"")+'" data-bar="'+b+'" type="button">'+esc(unitText(b))+'</button>';}).join("")+
       '</div><div class="log" style="margin-top:8px"><label>Custom bar ('+weightUnit+')<input id="bar-custom" inputmode="decimal" type="number" min="0" step="any" value="'+esc(Math.round(toDisplayWeight(eq.barLb)*10)/10)+'" /></label><label>&nbsp;<button class="btn" id="bar-set" type="button" style="width:100%">Set bar</button></label></div>':"")+
       '<p class="small mute" style="margin:10px 0 6px">Units</p><div class="chips"><button class="chip'+(weightUnit==="lb"?" sel":"")+'" data-wunit="lb" type="button">lb</button><button class="chip'+(weightUnit==="kg"?" sel":"")+'" data-wunit="kg" type="button">kg</button></div>'+
-      '</div>':"")+
-      '</div></section>';
+      '</div>':"")+'</section>';
     }
   });
   h+='<h3>Add an exercise</h3>'+
@@ -2123,7 +2155,7 @@ function cardioHtml(){
   var h='<header class="tab-hero"><h1>Cardio <span class="emo">❤️</span></h1><p class="sub">Good for your heart. Easy does it.</p>'+
   (watchSyncReady?'<p class="small mute cardio-connected">Apple Watch connected</p>':"")+
   '<div class="cardio-week"><div><span>THIS WEEK</span><b>'+esc(weekMinutes)+' min</b></div><div><span>TIMES</span><b>'+esc(weekTimes)+'</b></div></div>'+
-  noticeHtml()+"</header>"+feedbackHtml(justFinishedWorkout())+
+  noticeHtml()+'<p class="cardio-suggestion"><b>Suggestion:</b> '+esc(cardioSuggestionText())+'</p>'+"</header>"+feedbackHtml(justFinishedWorkout())+
   '<section class="card cardio-log-card"><h2>Log from your Watch</h2><p class="cardio-log-sub">Only the numbers you see. The rest can stay empty.</p>'+
   '<div class="cardio-types" role="group" aria-label="Quick cardio types">'+quickTypes.map(function(t){
     var on=selectedType===t[1];
@@ -2248,7 +2280,7 @@ function resumeWorkout(w){
   var exs=exercisesFromWorkoutRecord(w);
   state.viewing=null;
   state.workout={id:w.id||null,title:w.t,dateISO:w.dateISO,sortAt:w.sortAt||new Date().getTime(),exercises:exs};
-  state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";state.removeConfirmEx=-1;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
+  state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.lastOpen=false;state.keepR="";state.keepW="";state.removeConfirmEx=-1;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
   toast("Picked up where you left off — your sets are saved");
   return true;
 }
@@ -2316,7 +2348,7 @@ function applySpot(spot,finalTry){
     state.workout.exercises.forEach(function(ex,i){if(oi<0&&spot.openExName&&ex.name===spot.openExName)oi=i;});
     if(oi<0&&typeof spot.openEx==="number")oi=spot.openEx;
     state.openEx=oi>=0&&oi<state.workout.exercises.length?oi:-1;
-    state.showForm=!!spot.showForm;state.wsOpen=!!spot.wsOpen;state.showPlates=!!spot.showPlates;
+    state.showForm=!!spot.showForm;state.wsOpen=!!spot.wsOpen;state.showPlates=!!spot.showPlates;state.lastOpen=false;state.keepR="";
     state.keepW="";state.removeConfirmEx=-1;state.keepAwake=false;
   }else if(spot.viewing){
     var v=findSpotWorkout(spot.viewing);
@@ -2428,19 +2460,19 @@ function viewEditHtml(){
     var n=e[1].length, open=!!state.openVe[i];
     h+='<section class="card"><button class="vehead" data-vehead="'+i+'" aria-expanded="'+(open?"true":"false")+'"><b>'+esc(e[0])+'</b><span>'+n+' set'+(n===1?"":"s")+'</span><span class="arr">'+(open?"▲":"▼")+'</span></button>';
     if(open){
-      var veq=equipFor(e[0]);
-      h+='<p class="small mute">Weight box: '+esc(veq.equip==="dumbbells"&&v.source==="app"?"each dumbbell":"total")+' ('+weightUnit+')'+(veq.equip==="barbell"?", bar included":"")+'.</p>';
+      var veq=gymEquip(equipFor(e[0]));
+      h+='<p class="small mute">Weight box: '+esc(veq.equip==="barbell"?"each side":(veq.equip==="dumbbells"&&v.source==="app"?"each dumbbell":"total"))+' ('+weightUnit+').</p>';
       if(!n)h+='<p class="small mute">No sets logged yet.</p>';
       e[1].forEach(function(s,j){
         var cf=state.veConfirm&&state.veConfirm.i===i&&state.veConfirm.j===j;
         if(cf){
           h+='<div class="veconfirm"><p>Are you sure you want to delete this set?</p>'+
-          '<p class="small mute">Set '+(j+1)+' · '+esc(weightText(storedCanonical(s[0],veq,v.source),veq))+' × '+esc(s[1])+'</p>'+
+          '<p class="small mute">Set '+(j+1)+' · '+esc(veq.equip==="barbell"?gymWeightText(s[0],veq):weightText(storedCanonical(s[0],veq,v.source),veq))+' × '+esc(s[1])+'</p>'+
           '<div style="display:flex;gap:10px"><button class="btn danger" style="flex:1;min-height:48px" data-veconfirm="yes">Yes</button>'+
           '<button class="btn ghost" style="flex:1;min-height:48px" data-veconfirm="no">No</button></div></div>';
         } else {
           h+='<div class="log" style="grid-template-columns:52px 1fr 1fr 44px;margin-top:8px"><span class="mute">Set '+(j+1)+'</span>'+
-          '<input inputmode="decimal" data-ve="'+i+'-'+j+'-w" value="'+esc(Math.round(toDisplayWeight(s[0])*10)/10)+'" aria-label="Weight, set '+(j+1)+'">'+
+          '<input inputmode="decimal" data-ve="'+i+'-'+j+'-w" value="'+esc(veq.equip==="barbell"?canonicalToGymInput(s[0],veq):Math.round(toDisplayWeight(s[0])*10)/10)+'" data-rendered="'+esc(veq.equip==="barbell"?canonicalToGymInput(s[0],veq):Math.round(toDisplayWeight(s[0])*10)/10)+'" data-canonical="'+esc(s[0])+'" aria-label="Weight, set '+(j+1)+'">'+
           '<input inputmode="numeric" data-ve="'+i+'-'+j+'-r" value="'+esc(s[1])+'" aria-label="Reps, set '+(j+1)+'">'+
           '<button class="x" data-vedel="'+i+'-'+j+'" aria-label="Remove set '+(j+1)+'">×</button></div>';
         }
@@ -2562,6 +2594,35 @@ function canonicalToInput(w,eq){
   else if(eq.equip==="machine"&&eq.mode==="side")lb=w/2;
   return Math.round(toDisplayWeight(lb)*10)/10;
 }
+/* Approved Dec 15, 2026 gym display. In the open exercise card he sees
+   only the number he takes: barbell each side, two dumbbells each,
+   machine/fixed as its saved setup means. Canonical saved pounds and
+   progression are unchanged; the remembered bar is used behind the
+   scenes (25 lb each side + 45 lb bar still saves 95). */
+function gymEquip(eq){
+  var g={equip:eq.equip,count:eq.count,mode:eq.mode,barLb:eq.barLb};
+  if(g.equip==="barbell")g.mode="side";
+  else if(g.equip==="dumbbells"&&(g.count||2)===2)g.mode="each";
+  return g;
+}
+function canonicalToGymInput(w,eq){var v=canonicalToInput(w,eq);return v<0?0:v;}
+function gymWeightText(w,eq){
+  w=Number(w)||0;if(w<=0)return "bodyweight";
+  if(eq.equip==="barbell")return unitText(Math.max(0,(w-eq.barLb)/2))+" each side";
+  if(eq.equip==="dumbbells"&&(eq.count||2)===2)return unitText(w)+" each";
+  if(eq.equip==="machine"&&eq.mode==="side")return unitText(w/2)+" each side";
+  return unitText(w);
+}
+function gymSetText(s,eq){
+  if(Number(s[0])<=0)return "bodyweight \u00d7 "+s[1];
+  return gymWeightText(s[0],eq)+" \u00d7 "+s[1];
+}
+function gymInputLabel(eq){
+  var l="Weight";
+  if(eq.equip==="barbell"||(eq.equip==="machine"&&eq.mode==="side"))l="Each side";
+  else if(eq.equip==="dumbbells"&&(eq.count||2)===2)l="Each";
+  return l+" ("+weightUnit+")";
+}
 function weightText(w,eq){
   w=Number(w)||0;if(w<=0)return "bodyweight";
   if(!eq)return unitText(w)+" total";
@@ -2603,9 +2664,7 @@ function weightLiveHtml(w,eq){
 }
 function weightModeSetupHtml(eq){
   var opts=null;
-  if(eq.equip==="dumbbells"&&(eq.count||2)===2)opts=[["each","Per dumbbell"],["total","Total"]];
-  else if(eq.equip==="barbell")opts=[["side","Per side"],["total","Total, bar included"]];
-  else if(eq.equip==="machine")opts=[["side","Per side"],["total","Total weight"]];
+  if(eq.equip==="machine")opts=[["side","Per side"],["total","Total weight"]];
   if(!opts)return "";
   return '<p class="small mute" style="margin:10px 0 6px">How I enter weight</p><div class="chips">'+
     opts.map(function(o){return '<button class="chip'+(eq.mode===o[0]?" sel":"")+'" data-wmode="'+o[0]+'" type="button">'+o[1]+'</button>';}).join("")+'</div>';
@@ -2627,7 +2686,7 @@ function storedCanonical(w,eq,source){
 }
 function wsSummary(eq){
   if(eq.equip==="dumbbells")return "Dumbbells · "+(eq.mode==="total"?"total weight":"per dumbbell")+" · "+(eq.count||2)+((eq.count||2)===1?" dumbbell":" dumbbells");
-  if(eq.equip==="barbell")return "Barbell · "+(eq.mode==="side"?"weight per side":"total weight")+" · "+unitText(eq.barLb)+" bar";
+  if(eq.equip==="barbell")return "Barbell · each side";
   if(eq.equip==="fixed")return "Fixed EZ bar · number on the bar";
   return "Machine or other · "+(eq.mode==="side"?"weight per side":"total weight");
 }
@@ -2671,9 +2730,7 @@ function platesHtml(totalLb,eq){
     '<span class="bb-side">'+plateSideHtml(p,"left")+'</span><span class="bb-grip"></span>'+
     '<span class="bb-side">'+plateSideHtml(p,"right")+'</span>'+
     (p.plates.length?'<span class="bb-collar"></span>':"")+'</div>'+
-    '<div class="bb-lines"><p class="small">Bar: '+fmtLb(p.bar)+' '+weightUnit+'</p>'+
-    '<p class="small">Each side: '+esc(plateSideText(p))+'</p>'+
-    '<p class="small">Total: '+fmtLb(p.total)+' '+weightUnit+'</p></div></div>';
+    '<div class="bb-lines"><p class="small">Each side: '+esc(plateSideText(p))+'</p></div></div>';
 }
 function currentCanonicalWeight(){
   var ex=state.workout&&state.openEx>=0?state.workout.exercises[state.openEx]:null;
@@ -2682,7 +2739,7 @@ function currentCanonicalWeight(){
   var rendered=inp.getAttribute?inp.getAttribute("data-rendered"):null;
   var canonical=inp.getAttribute?inp.getAttribute("data-canonical"):null;
   if(rendered!==null&&canonical!==null&&String(inp.value)===String(rendered))return Number(canonical);
-  return inputToCanonical(Number(inp.value)||0,equipFor(ex.name));
+  return inputToCanonical(Number(inp.value)||0,gymEquip(equipFor(ex.name)));
 }
 function updatePlates(){
   var body=document.getElementById("plates-body");
@@ -2766,9 +2823,32 @@ function nextWeightFromSessions(sessions,plan){
   }
   return {weight:w,working:w,reason:f==="ok"?"ok":"keep",feeling:f,success:ok};
 }
+/* Dec 15, 2026 heavier top set. Remember it, never start every set
+   there: only after a clean session (all planned sets and reps) that
+   was not Heavy. Main sets move up one small step (10 lb canonical
+   for barbell/machine, 5 lb for dumbbells/fixed bar) when the gap is
+   bigger than that step, otherwise they stay; the remembered top is
+   offered only on the last planned set. 80,80,120 -> 90,90,120.
+   If he changes a set today, the card stops following this plan and
+   keeps his changed weight instead of jumping. */
+function heavierTopPlan(sessions,plan,eq){
+  if(!sessions||!sessions.length||!plan)return null;
+  var n=Number(plan.sets)||0,last=sessions[sessions.length-1];
+  if(n<2||validFeeling(last.feeling)==="heavy"||!sessionSuccessful(last.sets,plan))return null;
+  var sets=last.sets.slice(0,n),working=workingWeight(sets);
+  var top=Math.max.apply(null,sets.map(function(x){return Number(x[0])||0;}));
+  if(!(working>0&&top>working))return null;
+  var step=(eq&&(eq.equip==="dumbbells"||eq.equip==="fixed"))?5:10;
+  var main=top-working>step?Math.min(working+step,top-5):working;
+  if(main>=top)main=working;
+  var weights=[];for(var i=0;i<n-1;i++)weights.push(roundLb(main));weights.push(roundLb(top));
+  return {weights:weights,main:roundLb(main),top:roundLb(top),working:working};
+}
 function nextWeightFor(name,plan){
   plan=plan&&Number(plan.sets)?plan:(planExFor(canonName(name))||plan);
-  return nextWeightFromSessions(exerciseSessions(name),plan);
+  var sessions=exerciseSessions(name),rec=nextWeightFromSessions(sessions,plan);
+  if(rec){var tp=heavierTopPlan(sessions,plan,equipFor(name));if(tp)rec.topPlan=tp;}
+  return rec;
 }
 function progressionRuleText(){
   return "Keep the weight you changed to, and let your taps teach the app. Too easy with all planned reps: you earned a little heavier next time. OK or no rating: same weight, but after 3 good sessions at the same weight over at least 14 days you are ready for a little heavier. Heavy never goes up.";
@@ -2826,13 +2906,14 @@ function lastSessionTip(ex,last,eq){
   if(!rec||!rec.working){
     return sessionSuccessful(last.sets,ex)?"All planned reps last time. Add weight if you can, or go for more reps.":"Stay bodyweight and get all "+ex.sets+" sets to "+ex.reps+" reps first.";
   }
-  if(rec.reason==="easy")return "You earned it — Too easy last time, all reps done. Try "+weightText(rec.weight,eq)+".";
-  if(rec.reason==="weeks")return rec.sessions+" good sessions at "+weightText(rec.working,eq)+" over "+rec.span+" days. You are ready — try "+weightText(rec.weight,eq)+".";
-  if(rec.reason==="heavy-missed")return "Heavy last time and reps were missed — go a little lighter: "+weightText(rec.weight,eq)+".";
-  if(rec.reason==="heavy")return "Heavy last time. Stay at "+weightText(rec.weight,eq)+". No increase.";
-  if(rec.reason==="ok")return "OK last time. Stay at "+weightText(rec.weight,eq)+" and build clean reps.";
-  if(rec.reason==="easy-missed")return "Too easy, but planned reps were not all there. Stay at "+weightText(rec.weight,eq)+" and finish every rep first.";
-  return "Keep your weight: "+weightText(rec.weight,eq)+". One heavier set does not change it.";
+  if(rec.topPlan)return "Main sets "+gymWeightText(rec.topPlan.main,eq)+". Last set "+gymWeightText(rec.topPlan.top,eq)+" if form is good.";
+  if(rec.reason==="easy")return "You earned it — Too easy last time, all reps done. Try "+gymWeightText(rec.weight,eq)+".";
+  if(rec.reason==="weeks")return rec.sessions+" good sessions at "+gymWeightText(rec.working,eq)+" over "+rec.span+" days. You are ready — try "+gymWeightText(rec.weight,eq)+".";
+  if(rec.reason==="heavy-missed")return "Heavy last time and reps were missed — go a little lighter: "+gymWeightText(rec.weight,eq)+".";
+  if(rec.reason==="heavy")return "Heavy last time. Stay at "+gymWeightText(rec.weight,eq)+". No increase.";
+  if(rec.reason==="ok")return "OK last time. Stay at "+gymWeightText(rec.weight,eq)+" and build clean reps.";
+  if(rec.reason==="easy-missed")return "Too easy, but planned reps were not all there. Stay at "+gymWeightText(rec.weight,eq)+" and finish every rep first.";
+  return "Keep your weight: "+gymWeightText(rec.weight,eq)+".";
 }
 function latestText(){
   return latestExercises().map(function(e){
@@ -3089,8 +3170,22 @@ function tomorrowText(){
   if(w.td.status==="done")lines.push(recoveryTipsLine(w));
   return lines.join("\n");
 }
+/* One simple suggestion from that day's workout. No timer, no
+   assignment, and missing cardio data never means he skipped it. */
+function cardioSuggestionText(){
+  var title="";
+  if(state.workout&&state.workout.title)title=state.workout.title;
+  else{
+    var done=completedForDateISO(dateISOOf(today));
+    if(done&&done.t)title=done.t;
+    else{var idx=planIndex(dow);if(idx>=0&&currentWeek()[idx])title=currentWeek()[idx].title;}
+  }
+  if(/glutes|legs/i.test(title))return dow===2?"Easy cycling, 10 minutes after weights.":"Easy cycling, 15 minutes after weights.";
+  if(/chest|back|shoulders|arms|biceps|triceps/i.test(title))return "Incline treadmill walk, 15 minutes after weights.";
+  return "Easy walk, 20 minutes.";
+}
 function trainerCardioText(){
-  return "No cardio assignment in Lift Log. Do the cardio that fits your day, and log it manually here if you want it in your history.";
+  return "Suggestion: "+cardioSuggestionText()+" Log it here if you want it in your history.";
 }
 function answerTrainer(q){
   var raw=String(q||"").trim();
@@ -3882,7 +3977,7 @@ function bind(){
       exs=exs.concat(addedExercisesFromRecord(prior,exs));
     }
     state.workout={id:prior?prior.id:null,title:plan.title,dateISO:iso,sortAt:prior?prior.sortAt:now.getTime(),exercises:exs};
-    state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";state.removeConfirmEx=-1;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
+    state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.lastOpen=false;state.keepR="";state.keepW="";state.removeConfirmEx=-1;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
     if(prior)toast("Picked up where you left off — your sets are saved");
   };
   var rw=document.getElementById("resume");
@@ -3933,7 +4028,12 @@ function bind(){
       var sets=state.viewing.ex[i]&&state.viewing.ex[i][1];
       if(!sets||!sets[j])return;
       var val=Number(inp.value);
-      if(p[2]==="w")sets[j][0]=isNaN(val)?0:roundLb(fromDisplayWeight(val));
+      if(p[2]==="w"){
+        var veq2=gymEquip(equipFor(state.viewing.ex[i][0]));
+        if(String(inp.value)===String(inp.getAttribute("data-rendered")))sets[j][0]=Number(inp.getAttribute("data-canonical"))||0;
+        else if(veq2.equip==="barbell")sets[j][0]=isNaN(val)?0:inputToCanonical(val,veq2);
+        else sets[j][0]=isNaN(val)?0:roundLb(fromDisplayWeight(val));
+      }
       else sets[j][1]=isNaN(val)?0:val;
       saveViewing();
     };
@@ -4000,7 +4100,7 @@ function bind(){
     };
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-ex]"),function(b){
-    b.onclick=function(){var i=Number(b.getAttribute("data-ex"));state.openEx=state.openEx===i?-1:i;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";state.removeConfirmEx=-1;if(state.openEx>=0&&state.workout&&state.workout.exercises[i])pushExerciseChanged(state.workout.exercises[i].name);render();};
+    b.onclick=function(){var i=Number(b.getAttribute("data-ex"));state.openEx=state.openEx===i?-1:i;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.lastOpen=false;state.keepR="";state.keepW="";state.removeConfirmEx=-1;if(state.openEx>=0&&state.workout&&state.workout.exercises[i])pushExerciseChanged(state.workout.exercises[i].name);render();};
   });
   /* "Add an exercise": search the catalog as he types (results update
      live, no full re-render, so the box keeps focus), tap a match to
@@ -4050,7 +4150,7 @@ function bind(){
     clearRemovedAddedEx(state.workout.dateISO,state.workout.title,name);
     state.openEx=state.workout.exercises.length-1;pushExerciseChanged(name);
     state.addEx={q:"",sets:3,reps:10,muscle:"Auto"};
-    state.removeConfirmEx=-1;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.keepW="";
+    state.removeConfirmEx=-1;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.lastOpen=false;state.keepR="";state.keepW="";
     render();
     writeLocal();
     queueWorkoutSave("in-progress").then(function(){toast("Added "+name);}).catch(function(err){
@@ -4077,7 +4177,9 @@ function bind(){
     };
   });
   var fb=document.getElementById("form-btn");
-  if(fb)fb.onclick=function(){state.showForm=!state.showForm;render();};
+  if(fb)fb.onclick=function(){var kept=currentCanonicalWeight();if(kept!=="")state.keepW=String(kept);state.showForm=!state.showForm;render();};
+  var lt=document.getElementById("last-toggle");
+  if(lt)lt.onclick=function(){var kept=currentCanonicalWeight();if(kept!=="")state.keepW=String(kept);state.lastOpen=!state.lastOpen;render();};
   var ls=document.getElementById("log-set");
   if(ls)ls.onclick=function(){
     if(saveBlocked()){toast("Wrong copy of Lift Log — nothing was saved here.");return;}
@@ -4085,7 +4187,7 @@ function bind(){
     if(w===""||r===""){toast("Add weight and reps first");return;}
     var loggedEx=state.workout.exercises[state.openEx];
     loggedEx.logged.push({w:String(currentCanonicalWeight()),r:r});
-    state.keepW="";
+    state.keepW="";state.keepR="";
     startRest(loggedEx);
     render();toast("Saving set…");
     writeLocal();
@@ -4098,6 +4200,8 @@ function bind(){
   };
   var inw=document.getElementById("in-w");
   if(inw)inw.addEventListener("input",function(){updateWsTotal();});
+  var inr=document.getElementById("in-r");
+  if(inr)inr.addEventListener("input",function(){state.keepR=inr.value;});
   var wst=document.getElementById("ws-toggle");
   if(wst)wst.onclick=function(){
     var kept=currentCanonicalWeight();if(kept!=="")state.keepW=String(kept);
@@ -4152,7 +4256,7 @@ function bind(){
   function setBarLb(barLb){
     var ex=state.workout&&state.openEx>=0?state.workout.exercises[state.openEx]:null;if(!ex||!(barLb>0&&barLb<=200))return;
     var cn=canonName(ex.name),cur=equipFor(cn),inp=document.getElementById("in-w"),kept=currentCanonicalWeight();
-    var sideLb=(cur.mode==="side"&&kept!=="")?(Number(kept)-cur.barLb)/2:null;
+    var sideLb=kept!==""?Math.max(0,(Number(kept)-cur.barLb)/2):null;
     cur.barLb=roundLb(barLb);saveEquip(cn,cur);
     if(sideLb!==null)state.keepW=String(roundLb(cur.barLb+2*sideLb));
     else if(kept!=="")state.keepW=String(kept);
