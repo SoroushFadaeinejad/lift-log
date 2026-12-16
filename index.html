@@ -2019,20 +2019,27 @@ function doneEncFor(iso){
   return '<p class="done-enc">'+em+' '+esc(p.line)+'</p>';
 }
 function doneMessageHtml(plan,doneRec){
+  /* Every date keeps today's Plan layout (Soroush, Dec 15, 2026,
+     approved preview). Other days get the same done box with their
+     own weekday, saved workout, and set count — no encouragement
+     line invented for them. The saved title wins if it differs
+     from the plan, so the box and View / edit always agree. */
   var isToday=state.selected===dow;
   var iso=dayDateISO(state.selected);
+  var sets=doneRec?histSets(doneRec):0;
+  var title=(doneRec&&doneRec.t)||(plan&&plan.title)||"";
   if(!isToday){
-    return '<p class="done-note">Done — '+esc(DAY_SHORT[state.selected])+' '+esc(plan.title)+' is finished.</p>';
+    var doneMsg="You're done for "+DAY_NAMES[state.selected]+", Soroush."+(title&&sets?(" "+title+" — "+sets+" sets."):"");
+    return '<p class="done-note">'+esc(doneMsg)+'</p>';
   }
   var w=trainerWeek();
-  var sets=doneRec?histSets(doneRec):0;
   var msg;
   if(w.skipped.length){
     var s=w.skipped[0];
     msg="You're done for today, Soroush. But you missed "+s.day+" "+s.title+". "+makeupPlan();
     return '<p class="done-note">'+esc(msg)+'</p>';
   }
-  msg="You're done for today, Soroush."+(sets?(" "+esc(plan.title)+" — "+sets+" sets."):"");
+  msg="You're done for today, Soroush."+(title&&sets?(" "+title+" — "+sets+" sets."):"");
   var enc=doneEncFor(iso);
   return '<p class="done-note">'+esc(msg)+'</p>'+(enc||"");
 }
@@ -2061,7 +2068,7 @@ function planHtml(){
   if(!plan){
     h+='<section class="card coach"><p class="tip">'+selName+"</p><p class='say'>Rest day</p>"+
     '<p class="mute">Recovery is part of the plan. You earned it.</p>'+
-    (doneSel?'<button class="btn ghost wide" id="view-edit">✓ View / edit</button>':"")+
+    (doneSel?doneMessageHtml(null,doneSel)+'<button class="btn ghost wide" id="view-edit">✓ View / edit</button>':"")+
     '<button class="btn wide" id="undo-rest">Undo rest day</button></section>';
   }else{
     h+='<section class="card coach"><p class="tip">'+selName+"</p><p class='say'>"+esc(plan.title)+"</p>"+
@@ -4012,10 +4019,10 @@ function removeAddedExercise(i){
 function bind(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-day]"),function(b){
     b.onclick=function(){
-      var i=Number(b.getAttribute("data-day"));
-      var done=completedForDateISO(dayDateISO(i));
-      if(done){openViewing(done);return;}
-      state.selected=i;render();
+      /* Same Plan layout for every date: a date tap only selects
+         that date, done or not. View / edit is the way into the
+         editable completed workout. */
+      state.selected=Number(b.getAttribute("data-day"));render();
     };
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-group]"),function(b){
