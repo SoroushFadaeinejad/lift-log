@@ -725,7 +725,7 @@ HISTORY.forEach(function(w,i){
 });
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c,i){var dt=parseDateLabel(c[0]);return{id:"seed-cardio-"+dateISOOf(dt)+"-"+slugify(c[1]),d:c[0],dateISO:dateISOOf(dt),sortAt:dt.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};});
 var BODY_WEIGHTS=[{id:"seed-body-weight-2026-12-04",d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
-var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,lastOpen:false,keepW:"",keepR:"",phasePreview:false,keepAwake:false,addEx:{q:"",sets:3,reps:10,muscle:"Auto"},removeConfirmEx:-1,
+var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,lastOpen:false,keepW:"",keepR:"",phasePreview:false,keepAwake:false,addEx:{q:"",sets:3,reps:10,muscle:"Auto"},addExOpen:false,removeConfirmEx:-1,
   bodyWeight:"",aiQ:"",trainerAnswer:"",cardioType:"StairMaster",cardioMoreTypesOpen:false,cardioMoreDetailsOpen:false,cardioSec:0,cardioRunning:false,journalOpen:false,earnedOpen:false,justFinished:null,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
@@ -2254,8 +2254,12 @@ function workoutHtml(){
       '</div>':"")+'</section>';
     }
   });
-  h+='<h3>Add an exercise</h3>'+
-  '<section class="card">'+
+  /* Dec 16, 2026: Add an exercise is a closed drop box at the end
+     (approved preview). Tap the row to open it; the search, sets,
+     reps, muscle, and save logic inside are exactly as before, and
+     typed state survives re-renders. Finish stays below it. */
+  h+='<button class="ghead" id="add-ex-toggle" type="button" aria-expanded="'+(state.addExOpen?"true":"false")+'" aria-controls="add-ex-body"><b>Add an exercise</b><span class="arr">'+(state.addExOpen?"▾":"▸")+'</span></button>'+
+  (state.addExOpen?'<section class="card" id="add-ex-body">'+
   '<label>Exercise<input id="add-ex-q" type="text" autocomplete="off" placeholder="Type a name, like Bench or Pull" value="'+esc(state.addEx.q)+'" /></label>'+
   '<div id="add-ex-results">'+addExResultsHtml()+'</div>'+
   '<div class="log"><label>Sets<input id="add-ex-sets" type="number" inputmode="numeric" min="1" step="1" value="'+esc(state.addEx.sets)+'" /></label>'+
@@ -2264,7 +2268,7 @@ function workoutHtml(){
   ["Auto","Chest","Back","Legs","Glutes","Shoulders","Biceps","Triceps","Abs"].map(function(m){return '<option'+(state.addEx.muscle===m?" selected":"")+'>'+m+'</option>';}).join("")+
   '</select></label>'+
   '<button class="btn wide" id="add-ex-btn" style="margin-top:14px">Add exercise</button>'+
-  '</section>';
+  '</section>':"");
   h+='<button class="btn fin" id="finish">Finish workout</button>';
   return h;
 }
@@ -2408,7 +2412,7 @@ function resumeWorkout(w){
   var exs=exercisesFromWorkoutRecord(w);
   state.viewing=null;
   state.workout={id:w.id||null,title:w.t,dateISO:w.dateISO,sortAt:w.sortAt||new Date().getTime(),exercises:exs};
-  state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.lastOpen=false;state.keepR="";state.keepW="";state.removeConfirmEx=-1;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
+  state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.lastOpen=false;state.keepR="";state.keepW="";state.removeConfirmEx=-1;state.addExOpen=false;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
   toast("Picked up where you left off — your sets are saved");
   return true;
 }
@@ -4107,7 +4111,7 @@ function bind(){
       exs=exs.concat(addedExercisesFromRecord(prior,exs));
     }
     state.workout={id:prior?prior.id:null,title:plan.title,dateISO:iso,sortAt:prior?prior.sortAt:now.getTime(),exercises:exs};
-    state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.lastOpen=false;state.keepR="";state.keepW="";state.removeConfirmEx=-1;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
+    state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.lastOpen=false;state.keepR="";state.keepW="";state.removeConfirmEx=-1;state.addExOpen=false;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
     if(prior)toast("Picked up where you left off — your sets are saved");
   };
   var rw=document.getElementById("resume");
@@ -4235,6 +4239,8 @@ function bind(){
   /* "Add an exercise": search the catalog as he types (results update
      live, no full re-render, so the box keeps focus), tap a match to
      fill the box, and add the exercise to this workout only. */
+  var aet=document.getElementById("add-ex-toggle");
+  if(aet)aet.onclick=function(){state.addExOpen=!state.addExOpen;render();};
   var aq=document.getElementById("add-ex-q");
   if(aq)aq.addEventListener("input",function(){
     state.addEx.q=aq.value;
@@ -4279,7 +4285,7 @@ function bind(){
     /* Re-adding clears an earlier removal tombstone for this exercise. */
     clearRemovedAddedEx(state.workout.dateISO,state.workout.title,name);
     state.openEx=state.workout.exercises.length-1;pushExerciseChanged(name);
-    state.addEx={q:"",sets:3,reps:10,muscle:"Auto"};
+    state.addEx={q:"",sets:3,reps:10,muscle:"Auto"};state.addExOpen=false;
     state.removeConfirmEx=-1;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.lastOpen=false;state.keepR="";state.keepW="";
     render();
     writeLocal();
