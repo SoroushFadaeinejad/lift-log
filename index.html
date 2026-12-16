@@ -1512,30 +1512,52 @@ function restRemainingSec(){
    while Lift Log is on screen. If the phone is locked or Lift Log is
    backgrounded, iOS pauses the browser and the beep cannot fire on
    time — that needs a native app, not this website. */
-var beepCtx=null;
+var beepCtx=null,beepPrimed=false;
 function unlockAudio(){
   try{
     var AC=window.AudioContext||window.webkitAudioContext;
     if(!AC)return null;
+    /* iOS can leave a context "interrupted" (call, Siri, route change)
+       or close it outright; a closed one can never play again, so make
+       a fresh one on the next real tap. */
+    if(beepCtx&&beepCtx.state==="closed"){beepCtx=null;beepPrimed=false;}
     if(!beepCtx)beepCtx=new AC();
-    if(beepCtx.state==="suspended")beepCtx.resume();
+    if(beepCtx.state==="suspended"||beepCtx.state==="interrupted"){
+      var r=beepCtx.resume();if(r&&r.catch)r.catch(function(){});
+    }
+    if(!beepPrimed){
+      /* One silent buffer inside the tap fully unlocks iOS audio. */
+      beepPrimed=true;
+      try{var b=beepCtx.createBuffer(1,1,22050),src=beepCtx.createBufferSource();
+        src.buffer=b;src.connect(beepCtx.destination);src.start(0);}catch(e){}
+    }
     return beepCtx;
   }catch(e){return null;}
 }
 document.addEventListener("pointerdown",unlockAudio);
 document.addEventListener("touchstart",unlockAudio);
+document.addEventListener("click",unlockAudio);
+document.addEventListener("keydown",unlockAudio);
 function restBeep(){
   try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}
   try{
     var a=unlockAudio();
     if(!a)return;
-    var t=a.currentTime;
-    [0,0.45,0.9].forEach(function(off){
-      var o=a.createOscillator(),g=a.createGain();
-      o.connect(g);g.connect(a.destination);
-      o.frequency.value=880;g.gain.value=0.5;
-      o.start(t+off);o.stop(t+off+0.3);
-    });
+    var play=function(){
+      if(a.state!=="running")return;
+      var t=a.currentTime;
+      [0,0.45,0.9].forEach(function(off){
+        var o=a.createOscillator(),g=a.createGain();
+        o.connect(g);g.connect(a.destination);
+        o.frequency.value=880;g.gain.value=0.5;
+        o.start(t+off);o.stop(t+off+0.3);
+      });
+    };
+    /* Scheduling into a suspended/interrupted context is silent; wait
+       for the resume, then beep. Silent Mode and a locked phone are
+       still iOS limits no web page can break. */
+    if(a.state==="running")play();
+    else{var r=a.resume();if(r&&r.then)r.then(play).catch(function(){});else play();}
   }catch(e){}
 }
 /* Lift Log rest notifications (OneSignal Web SDK v16).
@@ -1545,13 +1567,13 @@ function restBeep(){
    Every failure is swallowed: logging and the local timer always work. */
 var OS_APP_ID="6b56a86e-30af-4b4b-a12f-cf75eb8ed496";
 var OS_API="https://api.onesignal.com/notifications";
-var osSdk=null,osSubId=null,osOpted=false,osPerm=false,osStatus="Not set up yet.";
+var osSdk=null,osSubId=null,osOpted=false,osPerm=false,osStatus="Checking notifications\u2026",osKnown=false,osFailed=false,osTestPending=false;
 var pushSeq=0,pushDebounce=null,pushPending=null,pushMessageId=null,pushConfirmedEnd=0,pushScheduledEnd=0;
 function osGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function osSet(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){}}
 function osKey(){return osGet("liftlog-onesignal-key")||"";}
 function osEnabled(){return osGet("liftlog-push-on")!=="0";}
-function osReady(){return OS_APP_ID.indexOf("__")!==0&&!!osSubId&&osOpted&&!!osKey()&&osEnabled();}
+function osReady(){return OS_APP_ID.indexOf("__")!==0&&osPerm&&!!osSubId&&osOpted&&!!osKey()&&osEnabled();}
 function osUuid(){try{if(crypto&&crypto.randomUUID)return crypto.randomUUID();}catch(e){}
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c==="x"?r:(r&3|8)).toString(16);});}
 function osFetch(url,opts){
@@ -1659,51 +1681,84 @@ function pushCancel(){
    Nothing here cancels a push; only pause/skip/finish do that. */
 if(typeof document!=="undefined")document.addEventListener("visibilitychange",function(){if(document.hidden)pushFlush();});
 if(typeof window!=="undefined")window.addEventListener("pagehide",pushFlush);
+function osShouldShow(){return osKnown&&(!osReady()||osTestPending);}
 function osRefresh(){
   try{
     if(osSdk){osSubId=osSdk.User.PushSubscription.id||null;osOpted=!!osSdk.User.PushSubscription.optedIn;osPerm=!!osSdk.Notifications.permission;}
   }catch(e){}
-  osStatus=OS_APP_ID.indexOf("__")===0?"Waiting for the Lift Log OneSignal app."
-    :!osPerm||!osOpted?"Notifications are off on this phone."
+  /* "On" only when every piece is really there on THIS phone:
+     permission, an opted-in subscription, the setup key, and enabled.
+     iOS Settings Banners/Sounds cannot be seen from here. */
+  osStatus=!osKnown?"Checking notifications\u2026"
+    :OS_APP_ID.indexOf("__")===0?"Waiting for the Lift Log OneSignal app."
+    :osFailed?"Notifications could not start. Open Lift Log from your Home Screen, then try again."
+    :!osPerm?"Notifications are off on this phone."
+    :!osOpted||!osSubId?"Notifications allowed, but this phone is not subscribed yet."
     :!osKey()?"Notifications allowed. One setup step is left."
-    :osEnabled()?"On. Rest done will pop up when your screen is locked.":"Off.";
+    :!osEnabled()?"Rest notifications are turned off in Lift Log."
+    :"On in Lift Log.";
   var el=typeof document!=="undefined"&&document.getElementById("push-status");
-  if(el)el.textContent=osStatus;
+  if(el){el.textContent=osStatus;el.classList.toggle("on",osReady());}
+  /* The setup card exists only while this phone needs it. When the SDK
+     answer arrives (or readiness changes) and My Coach is on screen,
+     add/remove just that card by re-rendering; while he is typing the
+     key the card stays put, so nothing he typed is lost. */
+  try{
+    if(typeof state!=="undefined"&&state.tab==="coach"&&typeof document!=="undefined"
+      &&!!document.querySelector(".push-card")!==osShouldShow())render();
+  }catch(e){}
 }
+/* Dec 15, 2026: the Rest notifications box was removed Dec 11, which
+   left a NEW phone no way to allow, subscribe, or paste the setup key.
+   Smallest fix: this card shows in My Coach only when notifications
+   are not ready on this phone (plus once, right after setup, so he can
+   test). Ready phone = no card, same simple My Coach as before. */
 function pushHtml(){
-  var hasKey=!!osKey(),on=hasKey&&osEnabled();
-  return '<section class="card push-card"><h2>Rest notifications</h2>'+
-  '<p class="push-status'+(on?" on":"")+'" id="push-status">'+esc(osStatus)+'</p>'+
-  '<p class="small mute" style="margin:0">Normal iPhone sound. Silent mode can keep it quiet.</p>'+
-  (hasKey?'<div class="push-actions"><button class="btn ghost push-test" id="push-test">Test in 10 seconds</button>'+
-          '<button class="btn ghost" id="push-enable">'+(on?"Check permission":"Enable notifications")+'</button>'+
-          '<button class="btn ghost" id="push-toggle">'+(osEnabled()?"Turn off":"Turn on")+'</button></div>'+
-          '<button class="push-remove" id="push-remove-key">Remove setup key</button>'
-    :'<button class="btn wide" id="push-enable" style="margin-top:14px">Enable notifications</button>'+
-     '<p class="small mute">Use only the Lift Log OneSignal key. It stays on this phone, not in the app code.</p>'+
-     '<label class="small mute">Setup key<input aria-label="OneSignal setup key" id="push-key" type="password" autocomplete="off" placeholder="Paste once" /></label>'+
-     '<button class="btn wide ghost" id="push-save-key" style="margin:10px 0 0">Save setup key</button>')+
-  '</section>';
+  if(!osShouldShow())return "";
+  var hasKey=!!osKey(),ready=osReady();
+  var h='<section class="card push-card"><h2>Rest notifications</h2>'+
+  '<p class="push-status'+(ready?" on":"")+'" id="push-status">'+esc(osStatus)+'</p>';
+  if(ready){
+    h+='<p class="small mute" style="margin:0">Test it once: tap, then lock your phone.</p>'+
+    '<div class="push-actions"><button class="btn push-test" id="push-test">Test in 10 seconds</button>'+
+    '<button class="btn ghost" id="push-done">Done</button></div>';
+  }else{
+    if(!osPerm||!osOpted||!osSubId||osFailed)
+      h+='<button class="btn wide" id="push-enable" style="margin-top:14px">Enable notifications</button>';
+    else if(!osEnabled())
+      h+='<button class="btn wide" id="push-toggle" style="margin-top:14px">Turn on</button>';
+    if(!hasKey)
+      h+='<p class="small mute">Use only the Lift Log OneSignal key. It stays on this phone, not in the app code.</p>'+
+      '<label class="small mute">Setup key<input aria-label="OneSignal setup key" id="push-key" type="password" autocomplete="off" placeholder="Paste once" /></label>'+
+      '<button class="btn wide ghost" id="push-save-key" style="margin:10px 0 0">Save setup key</button>';
+    h+='<p class="small mute">Normal iPhone sound. Silent mode can keep it quiet.</p>';
+  }
+  return h+'</section>';
+}
+function osAfterSetup(){
+  osRefresh();
+  if(osReady())osTestPending=true; /* one test, then the card goes away */
+  render();
 }
 function wirePush(){
   var en=document.getElementById("push-enable");
   if(en)en.onclick=function(){
     osSet("liftlog-push-on","1");
-    if(!osSdk){toast("Open Lift Log from your Home Screen, then try again");return;}
+    if(!osSdk||osFailed){toast("Open Lift Log from your Home Screen, then try again");return;}
     try{Promise.resolve(osSdk.Notifications.requestPermission()).then(function(){
       try{return osSdk.User.PushSubscription.optIn();}catch(e){}
-    }).then(function(){osRefresh();render();}).catch(function(){osRefresh();});}catch(e){osRefresh();}
+    }).then(function(){osAfterSetup();}).catch(function(){osRefresh();});}catch(e){osRefresh();}
   };
   var sk=document.getElementById("push-save-key");
   if(sk)sk.onclick=function(){var i=document.getElementById("push-key"),v=i?i.value.trim():"";
-    if(!v){toast("Paste the setup key first");return;}osSet("liftlog-onesignal-key",v);osRefresh();render();toast("Saved on this phone");};
+    if(!v){toast("Paste the setup key first");return;}osSet("liftlog-onesignal-key",v);osAfterSetup();toast("Saved on this phone");};
   var tg=document.getElementById("push-toggle");
-  if(tg)tg.onclick=function(){var on=!osEnabled();osSet("liftlog-push-on",on?"1":"0");if(!on)pushCancel();osRefresh();render();};
-  var rk=document.getElementById("push-remove-key");
-  if(rk)rk.onclick=function(){Promise.resolve(pushCancel()).then(function(){osSet("liftlog-onesignal-key",null);osRefresh();render();toast("Setup key removed from this phone");});};
+  if(tg)tg.onclick=function(){var on=!osEnabled();osSet("liftlog-push-on",on?"1":"0");if(!on)pushCancel();osAfterSetup();};
+  var dn=document.getElementById("push-done");
+  if(dn)dn.onclick=function(){osTestPending=false;render();};
   var te=document.getElementById("push-test");
   if(te)te.onclick=function(){if(!osReady()){toast("Enable notifications first");return;}
-    pushSchedule(Date.now()+10000,0);toast("Lock your phone. Test in 10 seconds");};
+    pushSchedule(Date.now()+10000,0);osTestPending=false;render();toast("Lock your phone. Test in 10 seconds");};
   osRefresh();
 }
 if(typeof window!=="undefined"&&OS_APP_ID.indexOf("__")!==0){
@@ -1717,9 +1772,12 @@ if(typeof window!=="undefined"&&OS_APP_ID.indexOf("__")!==0){
       welcomeNotification:{disable:true}
     }).then(function(){
       try{OneSignal.User.PushSubscription.addEventListener("change",function(){osRefresh();});}catch(e){}
-      osRefresh();
-    }).catch(function(){osStatus="Notifications could not start.";osRefresh();});
+      osKnown=true;osFailed=false;osRefresh();
+    }).catch(function(){osKnown=true;osFailed=true;osRefresh();});
   });
+  /* No setup-card flash while the SDK is still answering; if it never
+     answers, show the card with the honest could-not-start note. */
+  setTimeout(function(){if(!osKnown){osKnown=true;osFailed=true;osRefresh();}},8000);
 }
 
 function paintRest(){
@@ -1741,7 +1799,13 @@ function paintRest(){
     if(rt)rt.textContent="Go";
     if(w)w.textContent="Go";
     if(pb)pb.textContent="Pause";
-    if(!restFired){restFired=true;if(pushConfirmedEnd!==restEnd)restBeep();toast("Rest done — next set");}
+    if(!restFired){restFired=true;
+      /* Dec 15, 2026: a scheduled push used to silence this beep, so a
+         phone that did not show the push got neither. On screen at rest
+         end = beep, push or no push. Hidden, or back long after the
+         end, stays quiet instead of beeping late. */
+      if(!document.hidden&&Date.now()-restEnd<=5000)restBeep();
+      toast("Rest done — next set");}
   }else{
     bar.classList.remove("done");
     if(rt)rt.textContent=fmtT(left);
@@ -3891,7 +3955,7 @@ function coachHtml(){
   '<div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div>'+
   '<div class="coach-hero-note"><p>'+esc(coachNote)+'</p>'+cardioLine+
   '<div class="coach-feedback"><p class="tip">Coach feedback</p><p>'+esc(coachShortFeedback(tw,plan,doneToday,doneToday?null:ip))+'</p></div></div></header>';
-  var h='<div class="coach-tab">'+hero+(doneToday?feedbackHtml(doneToday):"")+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+askHtml()+
+  var h='<div class="coach-tab">'+hero+pushHtml()+(doneToday?feedbackHtml(doneToday):"")+muscleBalanceHtml()+progressHtml()+j+phaseCardHtml()+askHtml()+
   '<section class="card weight-card"><h2>My weight</h2><div class="log">'+
   '<div class="chips" style="grid-column:1/-1"><button class="chip'+(weightUnit==="lb"?" sel":"")+'" data-wunit="lb" type="button">lb</button><button class="chip'+(weightUnit==="kg"?" sel":"")+'" data-wunit="kg" type="button">kg</button></div><label>Weight ('+weightUnit+')<input aria-label="My weight" id="bw" type="number" inputmode="decimal" min="0" step="any" value="'+esc(state.bodyWeight)+'" placeholder="'+(weightUnit==="kg"?"86":"190")+'" /></label>'+
   '<label>&nbsp;<button class="btn" id="bw-save" style="width:100%">Save</button></label></div>'+
