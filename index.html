@@ -1877,6 +1877,55 @@ function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp
 /* Only the "Last set:" instruction gets the attention color; any form
    note before it (and the sets/reps) stays muted. */
 function exerciseNoteHtml(note){var text=String(note||"");var i=text.indexOf("Last set:");if(i<0)return esc(text);return esc(text.slice(0,i))+'<span class="last-set-note">'+esc(text.slice(i))+"</span>";}
+/* Dec 16, 2026 Triceps Dips learning (approved preview). Planned
+   3x10 was too much: he did 4 sets of 6 and wants the app to know.
+   Only Triceps Dips, only from real FINISHED sessions before the
+   date being shown, so a past or already-started day keeps the plan
+   that was in effect that day and never learns from itself.
+   Guards: a session counts only with 3+ logged sets and 12+ total
+   reps (tiny/test/incomplete days are ignored); learning starts
+   only after a real 4+ set bodyweight session; if the newest
+   counted session is weighted, the normal plan/weight rules win.
+   Next total = last actual total + 2 (a weaker day lowers it again,
+   it never just keeps climbing), capped at 40, spread evenly over
+   4 sets with the extra reps first: 6,6,6,6 -> try 7,7,6,6. */
+function tricepsDipsTargets(beforeISO){
+  if(!beforeISO)return null;
+  var sessions=[];
+  HISTORY.forEach(function(w){
+    if(w.status!=="finished")return;
+    var iso=recordDateISO(w);
+    if(!iso||iso>=beforeISO)return;
+    var entry=null;
+    (w.ex||[]).forEach(function(e){if(!entry&&canonName(e[0])==="Triceps Dips"&&e[1]&&e[1].length)entry=e;});
+    if(!entry)return;
+    var sets=entry[1].filter(function(x){return (Number(x[1])||0)>0;});
+    var total=0;sets.forEach(function(x){total+=Number(x[1])||0;});
+    if(sets.length<3||total<12)return;
+    sessions.push({dateISO:iso,sortAt:Number(w.sortAt)||0,sets:sets,total:total,
+      bodyweight:sets.every(function(x){return !(Number(x[0])||0);})});
+  });
+  if(!sessions.length)return null;
+  sessions.sort(function(x,y){return x.dateISO.localeCompare(y.dateISO)||x.sortAt-y.sortAt;});
+  var last=sessions[sessions.length-1];
+  if(!last.bodyweight)return null;
+  if(!sessions.some(function(x){return x.bodyweight&&x.sets.length>=4;}))return null;
+  var target=Math.min(40,last.total+2),base=Math.floor(target/4),extra=target-base*4,out=[];
+  for(var i=0;i<4;i++)out.push(base+(i<extra?1:0));
+  return out;
+}
+function learnedExercise(ex,beforeISO){
+  if(!ex||canonName(ex.name)!=="Triceps Dips")return ex;
+  var targets=tricepsDipsTargets(beforeISO);
+  if(!targets)return ex;
+  var out={};Object.keys(ex).forEach(function(k){out[k]=ex[k];});
+  out.sets=4;out.reps=targets[0];out.repTargets=targets;
+  return out;
+}
+function exercisePlanText(ex){
+  return ex.repTargets?ex.sets+" sets · try "+ex.repTargets.join(", ")+" reps"
+    :ex.sets+" sets × "+ex.reps+" reps";
+}
 function planIndex(wd){if(state.restDays.indexOf(wd)>=0)return -1;var k=0;for(var i=0;i<7;i++){if(state.restDays.indexOf(i)>=0)continue;if(i===wd)return k<6?k:-1;k++;}return -1;}
 function phaseStartDate(){var d=parseDateLabel(phaseState.startISO||"2026-11-30");if(isNaN(d.getTime()))d=new Date("2026-11-30T12:00:00");d.setHours(12,0,0,0);return d;}
 function phaseDaysElapsed(){var now=new Date(today.getFullYear(),today.getMonth(),today.getDate(),12).getTime();return Math.max(0,Math.floor((now-phaseStartDate().getTime())/864e5));}
@@ -2088,9 +2137,10 @@ function planHtml(){
       var gkey=state.selected+":"+gi, gopen=!!state.openGroups[gkey];
       h+='<button class="ghead" data-group="'+gi+'" aria-expanded="'+(gopen?"true":"false")+'"><b>'+esc(g.muscle)+'</b><span>'+g.exercises.length+' exercise'+(g.exercises.length===1?"":"s")+'</span><span class="arr">'+(gopen?"▲":"▼")+'</span></button>';
       if(!gopen)return;
-      g.exercises.forEach(function(ex){
+      g.exercises.forEach(function(planEx){
+        var ex=learnedExercise(planEx,dayDateISO(state.selected));
         h+='<div class="exrow"><span class="n">'+(ex.main?"★":"·")+'</span><span class="t"><b>'+esc(ex.name)+"</b>"+
-        (ex.note?"<small>"+exerciseNoteHtml(ex.note)+"</small>":"")+'</span><span class="s">'+ex.sets+"×"+ex.reps+"</span></div>";
+        (ex.repTargets?"<small>try "+ex.repTargets.join(", ")+" reps</small>":(ex.note?"<small>"+exerciseNoteHtml(ex.note)+"</small>":""))+'</span><span class="s">'+(ex.repTargets?ex.sets+" sets":ex.sets+"×"+ex.reps)+"</span></div>";
       });
     });
   }
@@ -2114,7 +2164,7 @@ function workoutHtml(){
       var eq=gymEquip(equipFor(ex.name));
       h+='<section class="card excard">';
       var headHtml='<button class="exhead'+(isDone?" done":"")+'" data-ex="'+i+'" aria-expanded="true">'+
-      '<span class="t"><b>'+esc(ex.name)+"</b><small>"+ex.sets+" sets × "+ex.reps+" reps</small></span>"+
+      '<span class="t"><b>'+esc(ex.name)+"</b><small>"+exercisePlanText(ex)+"</small></span>"+
       '<span class="s">'+ex.logged.length+"/"+ex.sets+'</span><span class="arr">▲</span></button>';
       if(ex.added){
         /* Added exercises (not in the plan) can be taken back out, with a
@@ -2131,7 +2181,7 @@ function workoutHtml(){
       }
     } else {
       h+='<button class="exrow'+(isDone?" done":"")+'" data-ex="'+i+'"><span class="n">'+(isDone?"✓":(i+1))+'</span>'+
-      '<span class="t"><b>'+esc(ex.name)+"</b><small>"+ex.sets+" sets × "+ex.reps+" reps"+(ex.note?" · "+exerciseNoteHtml(ex.note):"")+"</small></span>"+
+      '<span class="t"><b>'+esc(ex.name)+"</b><small>"+exercisePlanText(ex)+(ex.note?" · "+exerciseNoteHtml(ex.note):"")+"</small></span>"+
       '<span class="s">'+ex.logged.length+"/"+ex.sets+"</span></button>";
     }
     if(state.openEx===i){
@@ -2164,7 +2214,9 @@ function workoutHtml(){
       /* Reps he changed to stay: typed reps survive a re-render, and
          after logging, the next set uses the reps just logged (6 -> 8
          stays 8), not the planned reps again. Plan text is unchanged. */
-      var repsPrefill=state.keepR!==""?state.keepR:(last&&Number(last.r)>0?last.r:ex.reps);
+      /* Learned Triceps Dips follow that set's target (7, 7, 6, 6);
+         typed reps still win, so he can always change the number. */
+      var repsPrefill=state.keepR!==""?state.keepR:(ex.repTargets&&doneCount<ex.repTargets.length?ex.repTargets[doneCount]:(last&&Number(last.r)>0?last.r:ex.reps));
       h+='<div class="ex-next"><b>'+esc(nextLabel)+'</b><span>'+setsLeft+' left</span></div>';
       h+='<div class="log weight-log">'+
       '<label>'+esc(gymInputLabel(eq))+'<input aria-label="Weight" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" data-rendered="'+esc(prefill)+'" data-canonical="'+esc(canonicalPrefill)+'" placeholder="0" /></label>'+
@@ -2332,8 +2384,9 @@ function planForWorkout(w){
 function exercisesFromWorkoutRecord(w){
   var plan=planForWorkout(w),exs=[];
   if(plan){
-    plan.groups.forEach(function(g){g.exercises.forEach(function(ex){
-      exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,main:!!ex.main,muscle:g.muscle,logged:[]});
+    plan.groups.forEach(function(g){g.exercises.forEach(function(planEx){
+      var ex=learnedExercise(planEx,recordDateISO(w));
+      exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,repTargets:ex.repTargets,note:ex.note,main:!!ex.main,muscle:g.muscle,logged:[]});
     });});
     exs.forEach(function(ex){(w.ex||[]).forEach(function(e){
       if(e[0]===ex.name){ex.logged=ex.logged.concat(e[1].map(function(s){return{w:s[0],r:s[1]};}));if(validFeeling(e[2]))ex.feeling=validFeeling(e[2]);}
@@ -2977,6 +3030,7 @@ function daysAgoLabel(label){
 }
 function lastSessionTip(ex,last,eq){
   eq=eq||equipFor(ex.name);
+  if(ex.repTargets)return "Stay bodyweight. Try "+ex.repTargets.join(", ")+" reps.";
   var rec=nextWeightFor(ex.name,ex);
   if(!rec||!rec.working){
     return sessionSuccessful(last.sets,ex)?"All planned reps last time. Add weight if you can, or go for more reps.":"Stay bodyweight and get all "+ex.sets+" sets to "+ex.reps+" reps first.";
@@ -3186,7 +3240,7 @@ function todayText(){
   }
   lines.push("Today: "+plan.title+".");
   var exs=[];
-  plan.groups.forEach(function(g){g.exercises.forEach(function(e){exs.push(e.name+" "+e.sets+"x"+e.reps);});});
+  plan.groups.forEach(function(g){g.exercises.forEach(function(planEx){var e=learnedExercise(planEx,dateISOOf(today));exs.push(e.name+" "+(e.repTargets?exercisePlanText(e):e.sets+"x"+e.reps));});});
   lines.push(exs.join(", ")+".");
   lines.push(progressionRuleText());
   return lines.join("\n");
@@ -3838,9 +3892,9 @@ function feedbackData(w){
   else{
     var below=null;
     items.forEach(function(it){
-      if(!below&&it.cur.some(function(s){return s[1]<(Number(it.ex.reps)||0);}))below=it;
+      if(!below&&it.cur.some(function(s,j){return s[1]<(it.ex.repTargets?(it.ex.repTargets[j]||it.ex.repTargets[it.ex.repTargets.length-1]):(Number(it.ex.reps)||0));}))below=it;
     });
-    if(below)focus=below.ex.name+": get every set to "+below.ex.reps+" reps before more weight.";
+    if(below)focus=below.ex.repTargets?below.ex.name+": build the total a little at a time — the app sets your next targets from what you logged.":below.ex.name+": get every set to "+below.ex.reps+" reps before more weight.";
     else focus=items[0].ex.name+": same weight, try 1 more rep on the last set.";
   }
   var felt=items.filter(function(it){return validFeeling(it.ex.feeling);});
@@ -4040,10 +4094,11 @@ function bind(){
   if(start)start.onclick=function(){
     if(saveBlocked()){toast("Wrong copy of Lift Log — open your Home Screen icon.");render();return;}
     var plan=currentWeek()[planIndex(state.selected)], exs=[];
-    plan.groups.forEach(function(g){g.exercises.forEach(function(ex){
-      exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,main:!!ex.main,muscle:g.muscle,logged:[]});
-    });});
     var now=new Date(),iso=dateISOOf(now),prior=null;
+    plan.groups.forEach(function(g){g.exercises.forEach(function(planEx){
+      var ex=learnedExercise(planEx,iso);
+      exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,repTargets:ex.repTargets,note:ex.note,main:!!ex.main,muscle:g.muscle,logged:[]});
+    });});
     HISTORY.forEach(function(w){if(!prior&&w.status==="in-progress"&&w.t===plan.title&&w.dateISO===iso)prior=w;});
     if(prior){
       exs.forEach(function(ex){prior.ex.forEach(function(e){
@@ -5167,8 +5222,9 @@ var loOpen=false,loMessages=[],loScrollY=0,loLastFocus=null;
 var loChat={ex:null,topic:""}; /* panel-session memory only; never saved */
 function loPlanExercises(plan){
   var exs=[];
-  if(plan)plan.groups.forEach(function(g){g.exercises.forEach(function(ex){
-    exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,note:ex.note,main:!!ex.main,muscle:g.muscle,logged:[]});
+  if(plan)plan.groups.forEach(function(g){g.exercises.forEach(function(planEx){
+    var ex=learnedExercise(planEx,dateISOOf(today));
+    exs.push({name:ex.name,sets:ex.sets,reps:ex.reps,repTargets:ex.repTargets,note:ex.note,main:!!ex.main,muscle:g.muscle,logged:[]});
   });});
   return exs;
 }
@@ -5339,19 +5395,19 @@ function loNextText(ctx){
   if(ctx.kind==="rest")return "Next workout: "+loNextWorkoutText()+". Rest today.";
   if(ctx.kind==="finished")return "Today is done. Next workout: "+loNextWorkoutText()+".";
   if(ctx.allDone)return "All planned sets are logged. Finish the workout and stop there.";
-  if(ctx.kind==="not-started"&&ctx.ex)return "First lift: "+ctx.ex.name+" — "+ctx.ex.sets+" sets × "+ctx.ex.reps+" reps.";
+  if(ctx.kind==="not-started"&&ctx.ex)return "First lift: "+ctx.ex.name+" — "+exercisePlanText(ctx.ex)+".";
   if(!ctx.ex)return "No current exercise is open. Open the next incomplete exercise in the workout.";
   if(ctx.ex.logged.length>=ctx.ex.sets){
     var ni=loFirstIncomplete(ctx.exercises,0);
     if(ni<0)return "All planned sets are logged. Finish the workout and stop there.";
     var ne=ctx.exercises[ni];
-    return ctx.ex.name+" is done. Next: "+ne.name+" — "+ne.sets+" sets × "+ne.reps+" reps.";
+    return ctx.ex.name+" is done. Next: "+ne.name+" — "+exercisePlanText(ne)+".";
   }
   var after=loFirstIncomplete(ctx.exercises,ctx.index+1);
   var left=ctx.ex.sets-ctx.ex.logged.length;
   if(after<0)return ctx.ex.name+" is the last incomplete exercise. "+left+" set"+(left===1?"":"s")+" left, then finish.";
   var nx=ctx.exercises[after];
-  return "Finish "+ctx.ex.name+" first — "+left+" set"+(left===1?"":"s")+" left. Next: "+nx.name+" — "+nx.sets+" sets × "+nx.reps+" reps.";
+  return "Finish "+ctx.ex.name+" first — "+left+" set"+(left===1?"":"s")+" left. Next: "+nx.name+" — "+exercisePlanText(nx)+".";
 }
 function loSetsBetween(fromISO,toISO){
   var n=0;
@@ -5458,7 +5514,7 @@ function loOpeningText(ctx){
   else if(ctx.kind==="finished")line=ctx.title+" is done — "+ctx.finishedSets+" sets logged. Stop here. Protein 135–170 g, water, and 7–9 hours of sleep. Next workout: "+loNextWorkoutText()+".";
   else if(ctx.allDone)line="All "+ctx.totalSets+" planned sets are logged. Finish the workout. Do not add junk volume.";
   else if(!ctx.ex)line="No current exercise is open. Open the next incomplete exercise and I will coach that lift.";
-  else if(ctx.kind==="not-started")line=ctx.title+" has not started. First lift: "+ctx.ex.name+", "+ctx.ex.sets+" sets × "+ctx.ex.reps+" reps. "+loWeightLine(ctx.ex);
+  else if(ctx.kind==="not-started")line=ctx.title+" has not started. First lift: "+ctx.ex.name+", "+exercisePlanText(ctx.ex)+". "+loWeightLine(ctx.ex);
   else if(ctx.ex.logged.length>=ctx.ex.sets)line=loWeightLine(ctx.ex)+" "+loNextText(ctx);
   else{
     line=ctx.ex.name+". Set "+(ctx.ex.logged.length+1)+" of "+ctx.ex.sets+". "+loWeightLine(ctx.ex);
@@ -5537,7 +5593,7 @@ function loExerciseCandidates(ctx){
   function add(ex,name){
     var cn=canonName(ex.name);
     if(!map[cn]){
-      var copy={name:cn,sets:ex.sets||3,reps:ex.reps||10,note:ex.note||"",main:!!ex.main,
+      var copy={name:cn,sets:ex.sets||3,reps:ex.reps||10,repTargets:ex.repTargets,note:ex.note||"",main:!!ex.main,
         muscle:ex.muscle||muscleForExercise(cn),logged:ex.logged||[]};
       map[cn]={ex:copy,names:[]};order.push(map[cn]);
     }
@@ -5594,7 +5650,7 @@ function loSubstituteText(ex,ctx){
     if(score>bestScore){best=cn;bestScore=score;}
   });
   if(!best)return "No clean same-muscle substitute in the catalog for "+ex.name+". Keep the plan or move on and come back.";
-  return "If "+ex.name+" is busy, use "+best+" today — same muscle ("+muscle+"), "+ex.sets+" sets × "+ex.reps+" reps. Start light; loads do not transfer between exercises. Your plan is not changed.";
+  return "If "+ex.name+" is busy, use "+best+" today — same muscle ("+muscle+"), "+exercisePlanText(ex)+". Start light; loads do not transfer between exercises. Your plan is not changed.";
 }
 function loTooHeavyText(ex){
   if(!ex)return "Reduce the load 5–10% and keep clean reps. Sharp pain means stop.";
@@ -5699,7 +5755,7 @@ function loAnswer(q){
     if(ex){loChat.ex=ex;loChat.topic="weight";return loWeightLine(ex);}
     return loOpeningText(ctx);
   }
-  if(named){loChat.topic="exercise";return named.name+" — "+named.sets+" sets × "+named.reps+" reps. "+loWeightLine(named)+" Rest "+fmtT(restFor(named))+".";}
+  if(named){loChat.topic="exercise";return named.name+" — "+exercisePlanText(named)+". "+loWeightLine(named)+" Rest "+fmtT(restFor(named))+".";}
   if(/today|what should i (do|train|lift)/.test(s))return loOpeningText(ctx);
   return "Ask about an exercise, weight, rest, form, a substitute, 30 minutes, your week, cardio, or protein. "+loOpeningText(ctx);
 }
