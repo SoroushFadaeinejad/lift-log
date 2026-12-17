@@ -721,6 +721,23 @@ var OLD_SEED_HISTORY=[{"d":"Wed Dec 9, 2026","t":"Shoulders and arms","ex":[["Ov
 var SEED_UNIT_MAP={"0":0,"26":12,"33":15,"39":17.5,"44":20,"50":22.5,"55":25,"61":27.5,"66":30,"73":33,"77":35,"83":37.5,"88":40,"94":42.5,"99":45,"105":47.5,"110":50,"121":55,"132":60,"143":65,"154":70,"165":75,"176":80,"187":85,"198":90,"220":100,"231":105,"243":110,"254":115,"265":120,"287":130,"298":135,"320":145,"342":155,"353":160,"375":170,"386":175,"419":190,"463":210,"595":270};
 var SEED_CARDIO_HISTORY=[["Dec 9, 2026","Incline Walk",30,"moderate","1.47 mi \u00b7 146 active / 202 total kcal \u00b7 avg HR 102"],["Dec 8, 2026","Cycling",10,"easy","70 active / 89 total kcal \u00b7 avg HR 103 \u00b7 max HR 114"],["Dec 7, 2026","Cycling",30,"moderate","327 active / 383 total kcal \u00b7 avg HR 134"],["Dec 3, 2026","Cycling",30,"moderate","341 active / 398 total kcal \u00b7 avg HR 137 \u00b7 max HR 161"],["Dec 2, 2026","Easy Walk",30,"moderate","278 active / 334 total kcal \u00b7 avg HR 132 \u00b7 max HR 156"]];
 var today=new Date(); var dow=today.getDay();
+/* iOS can keep the Home Screen app in memory overnight. Refresh the
+   calendar date whenever it comes forward or re-renders, so Cardio,
+   Plan, and feedback never keep calling yesterday "today". If the
+   selected Plan day was the old today, follow it to the new today;
+   a deliberately selected other weekday stays selected. Yesterday's
+   workout/cardio records themselves are never changed. */
+function refreshCurrentDate(){
+  var now=new Date();
+  if(dateISOOf(now)===dateISOOf(today)){today=now;return false;}
+  var selectedWasToday=(typeof state!=="undefined"&&state&&state.selected===dow);
+  today=now;dow=today.getDay();
+  if(typeof state!=="undefined"&&state){
+    if(selectedWasToday)state.selected=dow;
+    if(state.justFinished&&state.justFinished.dateISO!==dateISOOf(today))state.justFinished=null;
+  }
+  return true;
+}
 var HISTORY=SEED_HISTORY.slice();
 /* Seed entries have no id/dateISO/status yet; normalize them so the week
    checkmarks and view/edit work before Firebase loads. The ids match the
@@ -1990,6 +2007,7 @@ function renderNav(){
   });
 }
 function render(){
+  refreshCurrentDate();
   renderNav();
   var app=document.getElementById("app");
   if(state.tab==="plan")app.innerHTML='<div class="plan-tab">'+(state.workout?workoutHtml():state.viewing?viewEditHtml():planHtml())+"</div>";
@@ -2481,7 +2499,7 @@ function cardioHtml(){
   '<label style="grid-column:1/-1">Note<input aria-label="Cardio note" id="c-note" type="text" autocomplete="off" maxlength="200" placeholder="Optional" /></label>'+
   "</div></div>"+
   '<button class="btn cardio-log-btn" id="c-log">Log cardio</button></section>';
-  var doneToday=CARDIO_HISTORY.filter(function(c){return c.dateISO===dateISOOf(today);});
+  var doneToday=CARDIO_HISTORY.filter(function(c){return recordDateISO(c)===dateISOOf(today);});
   h+='<section class="card"><h2>Done today</h2>'+(doneToday.length?doneToday.map(function(c){
       var detail=cardioDetailText(c);
       return '<div class="hist"><span><b>'+esc(c.type)+'</b>'+(detail?'<br><span class="mute small">'+esc(detail)+'</span>':"")+'</span><span class="mute">'+esc(c.minutes)+" min"+(c.intensity?" · "+esc(c.intensity):"")+"</span></div>";
@@ -3478,7 +3496,7 @@ function tomorrowText(){
    assignment, and missing cardio data never means he skipped it. */
 function cardioSuggestionText(){
   var title="";
-  if(state.workout&&state.workout.title)title=state.workout.title;
+  if(state.workout&&state.workout.title&&state.workout.dateISO===dateISOOf(today))title=state.workout.title;
   else{
     var done=completedForDateISO(dateISOOf(today));
     if(done&&done.t)title=done.t;
@@ -4102,8 +4120,9 @@ function feedbackHtml(w){
   }).join("")+'</ul></section>';
 }
 function justFinishedWorkout(){
+  refreshCurrentDate();
   var ref=state.justFinished;
-  if(!ref)return null;
+  if(!ref||ref.dateISO!==dateISOOf(today))return null;
   var found=null;
   HISTORY.forEach(function(w){
     if(found||w.status!=="finished")return;
@@ -4181,7 +4200,7 @@ function coachHtml(){
   var todayText=doneToday?("Done today · "+doneToday.t+" · "+histSets(doneToday)+" sets")
     :ipToday?("In progress · "+ip.t+" · "+histSets(ip)+" sets")
     :(plan?("Today · "+plan.title):"Today · Rest");
-  var cardioDone=CARDIO_HISTORY.filter(function(c){return c.dateISO===dateISOOf(today);});
+  var cardioDone=CARDIO_HISTORY.filter(function(c){return recordDateISO(c)===dateISOOf(today);});
   var cardioLine;
   if(cardioDone.length){
     var cmins=0,ctypes=[];
@@ -6046,6 +6065,12 @@ setInterval(paintRest,250);
    reconnects and syncs the sets saved on this phone. */
 window.addEventListener("online",function(){scheduleFirebaseRetry(2000);});
 document.addEventListener("visibilitychange",function(){if(!document.hidden)scheduleFirebaseRetry(2000);});
+/* Coming forward on a new calendar day must not leave yesterday's
+   Cardio "Done today" / feedback on screen. */
+function refreshDateOnForeground(){if(refreshCurrentDate())render();}
+document.addEventListener("visibilitychange",function(){if(!document.hidden)refreshDateOnForeground();});
+window.addEventListener("pageshow",refreshDateOnForeground);
+window.addEventListener("focus",refreshDateOnForeground);
 restoreSpotFromNotification();
 render();
 scrollToSpot();
