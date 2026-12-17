@@ -341,6 +341,13 @@ nav .nav-emoji{font-size:21px;line-height:1;margin-right:5px}
 .plan-tab .pbar i{border-radius:99px;box-shadow:0 0 14px rgba(0,196,253,.35)}
 .plan-tab .keepawake{min-height:60px;margin-bottom:16px;padding:14px 18px;border-color:var(--tab-line);border-radius:19px;background:linear-gradient(155deg,#0D1A3E,#081126)}
 .plan-tab .keepawake.on{border-color:rgba(0,196,253,.65)}
+/* Approved Dec 17, 2026: one small Apple Fitness-style Watch reminder. */
+.plan-tab .watch-reminder{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:7px 8px 7px 15px;border-radius:999px;background:#000;color:#fff;box-shadow:0 8px 22px rgba(0,0,0,.28)}
+.plan-tab .watch-reminder span{flex:1 1 auto;min-width:0;font-size:15px;font-weight:750;line-height:1.2;white-space:nowrap}
+.plan-tab .watch-reminder button{flex:none;min-height:36px;border:0;border-radius:999px;font:inherit;font-size:14px;line-height:1.2;cursor:pointer}
+.plan-tab .watch-reminder .watch-yes{padding:7px 14px;background:#a6ff00;color:#000;font-weight:850}
+.plan-tab .watch-reminder .watch-skip{padding:7px 6px;background:transparent;color:#a6ff00;font-weight:750}
+.plan-tab .watch-reminder button:focus-visible{outline:2px solid #a6ff00;outline-offset:2px}
 .plan-tab .excard{border-left:1px solid rgba(0,196,253,.42);box-shadow:0 12px 30px rgba(0,0,0,.20),inset 4px 0 0 var(--acc)}
 .plan-tab .excard .exhead{min-height:58px;padding-bottom:8px}
 .plan-tab .sets{margin-top:14px;padding:4px 14px;border:1px solid rgba(47,224,168,.18);border-radius:17px;background:rgba(5,11,24,.36)}
@@ -2147,13 +2154,45 @@ function planHtml(){
   h+=recentHtml();
   return h;
 }
+/* Watch reminder (Soroush, Dec 17, 2026): show the small pill once for
+   each workout session. Dismissal is remembered on this phone by the
+   workout's date, title, and start time, so resuming/reloading the same
+   workout does not nag again, while a later workout shows it again. */
+var WATCH_REMINDER_KEY="liftlog-watch-reminder-dismissed-v1";
+function watchReminderKey(w){
+  return w?[(w.dateISO||""),(w.title||w.t||""),(w.sortAt||"")].join("|"):"";
+}
+function watchReminderDismissed(w){
+  try{
+    var keys=JSON.parse(localStorage.getItem(WATCH_REMINDER_KEY)||"[]");
+    return Array.isArray(keys)&&keys.indexOf(watchReminderKey(w))>=0;
+  }catch(e){return false;}
+}
+function dismissWatchReminder(){
+  if(!state.workout)return;
+  try{
+    var keys=JSON.parse(localStorage.getItem(WATCH_REMINDER_KEY)||"[]");
+    if(!Array.isArray(keys))keys=[];
+    var key=watchReminderKey(state.workout);
+    keys=keys.filter(function(k){return k!==key;});
+    keys.push(key);
+    localStorage.setItem(WATCH_REMINDER_KEY,JSON.stringify(keys.slice(-20)));
+  }catch(e){}
+  render();
+}
+function watchReminderHtml(w){
+  if(!w||watchReminderDismissed(w))return "";
+  return '<div class="watch-reminder" role="status" aria-label="Start Traditional Strength Training on your Apple Watch"><span>⌚ Watch on?</span>'+
+  '<button class="watch-yes" id="watch-reminder-yes" type="button">Yes</button>'+
+  '<button class="watch-skip" id="watch-reminder-skip" type="button">Skip</button></div>';
+}
 function workoutHtml(){
   var w=state.workout, done=0,target=0;
   w.exercises.forEach(function(ex){done+=ex.logged.length;target+=ex.sets;});
   var h='<button class="chip" id="back">← Your week</button>'+
   '<header class="tab-hero workout-hero"><h1>'+esc(w.title)+'</h1><p class="sub">One exercise at a time. You\'ve got this.</p></header>'+
   '<section class="card workout-progress"><div class="row"><b>'+done+" of "+target+' sets</b><span class="mute small">'+(target?Math.round(done/target*100):0)+'%</span></div>'+
-  '<div class="pbar"><i style="width:'+(target?done/target*100:0)+'%"></i></div></section>';
+  '<div class="pbar"><i style="width:'+(target?done/target*100:0)+'%"></i></div></section>'+watchReminderHtml(w);
   if(wakeLockSupported()){
     h+='<button class="keepawake'+(state.keepAwake?" on":"")+'" id="keep-awake" type="button" aria-pressed="'+(state.keepAwake?"true":"false")+'"><span>Keep screen awake</span><span class="ka-state">'+(state.keepAwake?"On":"Off")+'</span></button>';
   }
@@ -4124,6 +4163,10 @@ function bind(){
   if(back)back.onclick=function(){clearKeepAwake();state.workout=null;render();};
   var ka=document.getElementById("keep-awake");
   if(ka)ka.onclick=function(){setKeepAwake(!state.keepAwake);};
+  var wy=document.getElementById("watch-reminder-yes");
+  if(wy)wy.onclick=function(){dismissWatchReminder();};
+  var wsk=document.getElementById("watch-reminder-skip");
+  if(wsk)wsk.onclick=function(){dismissWatchReminder();};
   var vb=document.getElementById("view-back");
   if(vb)vb.onclick=function(){state.viewing=null;render();};
   var vd=document.getElementById("view-done");
