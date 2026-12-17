@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-rest-alert-version="2">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -1541,8 +1541,15 @@ function restRemainingSec(){
    backgrounded, iOS pauses the browser and the beep cannot fire on
    time — that needs a native app, not this website. */
 var beepCtx=null,beepPrimed=false;
+function setPlaybackAudioSession(){
+  /* iOS 16.4+ Home Screen apps: a playback session is the right route
+     for a timer alert and is less likely to be treated as quiet UI
+     sound. Guarded: older Safari simply ignores this. */
+  try{if(navigator.audioSession)navigator.audioSession.type="playback";}catch(e){}
+}
 function unlockAudio(){
   try{
+    setPlaybackAudioSession();
     var AC=window.AudioContext||window.webkitAudioContext;
     if(!AC)return null;
     /* iOS can leave a context "interrupted" (call, Siri, route change)
@@ -1569,23 +1576,38 @@ document.addEventListener("keydown",unlockAudio);
 function restBeep(){
   try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}
   try{
+    setPlaybackAudioSession();
     var a=unlockAudio();
     if(!a)return;
+    var played=false;
     var play=function(){
-      if(a.state!=="running")return;
-      var t=a.currentTime;
+      if(played||a.state!=="running")return;
+      played=true;
+      var t=a.currentTime+0.01;
       [0,0.45,0.9].forEach(function(off){
-        var o=a.createOscillator(),g=a.createGain();
+        var o=a.createOscillator(),g=a.createGain(),start=t+off;
+        o.type="sine";o.frequency.value=880;
         o.connect(g);g.connect(a.destination);
-        o.frequency.value=880;g.gain.value=0.5;
-        o.start(t+off);o.stop(t+off+0.3);
+        /* Short envelope: full volume without the click an instant
+           gain jump can make on iOS. */
+        g.gain.setValueAtTime(0.0001,start);
+        g.gain.exponentialRampToValueAtTime(0.5,start+0.02);
+        g.gain.setValueAtTime(0.5,start+0.24);
+        g.gain.exponentialRampToValueAtTime(0.0001,start+0.3);
+        o.start(start);o.stop(start+0.32);
       });
     };
     /* Scheduling into a suspended/interrupted context is silent; wait
-       for the resume, then beep. Silent Mode and a locked phone are
-       still iOS limits no web page can break. */
+       for the resume, then beep. One bounded second check covers iOS
+       reporting "running" a beat after resume() resolves. A locked
+       phone still cannot run this web beep; the push covers that. */
     if(a.state==="running")play();
-    else{var r=a.resume();if(r&&r.then)r.then(play).catch(function(){});else play();}
+    else{
+      var r=a.resume();
+      if(r&&r.then)r.then(play).catch(function(){});
+      else play();
+      setTimeout(play,350);
+    }
   }catch(e){}
 }
 /* Lift Log rest notifications (OneSignal Web SDK v16).
@@ -1597,11 +1619,12 @@ var OS_APP_ID="6b56a86e-30af-4b4b-a12f-cf75eb8ed496";
 var OS_API="https://api.onesignal.com/notifications";
 var osSdk=null,osSubId=null,osOpted=false,osPerm=false,osStatus="Checking notifications\u2026",osKnown=false,osFailed=false,osTestPending=false;
 var pushSeq=0,pushDebounce=null,pushPending=null,pushMessageId=null,pushConfirmedEnd=0,pushScheduledEnd=0;
+var pushQueued=null,pushRetryTimer=null,osRepairPromise=null,osRepairAt=0;
 function osGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function osSet(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){}}
 function osKey(){return osGet("liftlog-onesignal-key")||"";}
 function osEnabled(){return osGet("liftlog-push-on")!=="0";}
-function osReady(){return OS_APP_ID.indexOf("__")!==0&&osPerm&&!!osSubId&&osOpted&&!!osKey()&&osEnabled();}
+function osReady(){return OS_APP_ID.indexOf("__")!==0&&!!osSdk&&osKnown&&!osFailed&&osPerm&&!!osSubId&&osOpted&&!!osKey()&&osEnabled();}
 function osUuid(){try{if(crypto&&crypto.randomUUID)return crypto.randomUUID();}catch(e){}
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c==="x"?r:(r&3|8)).toString(16);});}
 function osFetch(url,opts){
@@ -1653,8 +1676,95 @@ function pushExerciseChanged(name){
   if(restPaused===null&&restEnd-Date.now()>10000)pushSchedule(restEnd,2000);
   else saveSpot();
 }
-function osDoSchedule(seq,end,exName){
+function osReadSdk(){
+  try{
+    if(osSdk){osSubId=osSdk.User.PushSubscription.id||null;osOpted=!!osSdk.User.PushSubscription.optedIn;osPerm=!!osSdk.Notifications.permission;}
+  }catch(e){}
+}
+function osClearRetry(){if(pushRetryTimer){clearTimeout(pushRetryTimer);pushRetryTimer=null;}}
+function osQueueSchedule(seq,end,exName,attempt,idemKey){
+  if(seq!==pushSeq)return;
+  pushQueued={seq:seq,end:end,exName:exName,attempt:attempt||0,idemKey:idemKey||osUuid()};
+  osClearRetry();
+  var left=end-Date.now();
+  if(left<=3000){pushQueued=null;return;}
+  /* Bounded background retry while this rest is still ahead. The SDK
+     ready/subscription-change handlers flush sooner; this timer also
+     covers an SDK that became ready without firing a change event. */
+  pushRetryTimer=setTimeout(function(){pushRetryTimer=null;pushFlushQueued();},Math.max(250,Math.min(1000,left-3000)));
+}
+function osRepairSubscription(force){
+  osReadSdk();
+  if(!osSdk||osFailed||!osPerm||!osEnabled())return Promise.resolve(false);
+  if(osOpted&&osSubId&&!force)return Promise.resolve(true);
+  if(osRepairPromise)return osRepairPromise;
+  var now=Date.now();
+  if(!force&&now-osRepairAt<15000)return Promise.resolve(false);
+  osRepairAt=now;
+  /* Permission is already granted, so optIn is a background repair of
+     a stale/missing subscription, not a new visible prompt or box. */
+  osRepairPromise=Promise.resolve().then(function(){return osSdk.User.PushSubscription.optIn();})
+    .then(function(){osReadSdk();return !!(osOpted&&osSubId);})
+    .catch(function(){osReadSdk();return false;})
+    .then(function(ok){osRepairPromise=null;osRefresh(false);if(ok)pushFlushQueued();return ok;});
+  return osRepairPromise;
+}
+function osInvalidSubscription(r){
+  if(!r)return false;
+  if(r.status===404||r.status===410)return true;
+  var text="";
+  try{text=JSON.stringify(r.body||{}).toLowerCase();}catch(e){}
+  return /subscription|unsubscribed|invalid.*(id|subscription)|not found/.test(text);
+}
+function osPostSchedule(seq,end,exName,attempt,idemKey){
+  var body={app_id:OS_APP_ID,target_channel:"push",include_subscription_ids:[osSubId],
+    headings:{en:"Go"},contents:{en:"."},
+    url:"https://soroushfadaeinejad.github.io/lift-log/?restore=1",
+    send_after:new Date(end).toISOString(),ttl:300,web_push_topic:"lift-log-rest",
+    idempotency_key:idemKey};
+  var fail=function(r){
+    if(seq!==pushSeq||attempt>0||end-Date.now()<=4000)return;
+    var retry=function(){
+      if(seq!==pushSeq||end-Date.now()<=3000)return;
+      osClearRetry();
+      pushRetryTimer=setTimeout(function(){
+        pushRetryTimer=null;
+        if(seq===pushSeq)osDoSchedule(seq,end,exName,attempt+1,idemKey);
+      },Math.max(250,Math.min(1200,end-Date.now()-3000)));
+    };
+    /* One retry only, same idempotency key, after refreshing the
+       subscription. Invalid-subscription answers get a background
+       optIn/resubscribe first; other failures just re-read the id. */
+    if(osInvalidSubscription(r))osRepairSubscription(true).then(retry,retry);
+    else{osReadSdk();retry();}
+  };
+  return osFetch(OS_API+"?c=push",{method:"POST",body:JSON.stringify(body)}).then(function(r){
+    var id=r&&r.body&&r.body.id;
+    if(!r.ok||!id){fail(r);return;}
+    if(seq!==pushSeq)return osCancelId(id,0); /* stale tap won the race: kill it */
+    pushQueued=null;osClearRetry();
+    pushMessageId=id;pushConfirmedEnd=end;pushScheduledEnd=end;
+    var a=osHistory();a.push(end);osSaveHistory(a);
+  }).catch(function(){fail(null);});
+}
+function osDoSchedule(seq,end,exName,attempt,idemKey){
   if(seq!==pushSeq)return Promise.resolve();
+  attempt=attempt||0;idemKey=idemKey||osUuid();
+  osReadSdk(); /* never schedule to a cached subscription id */
+  if(end-Date.now()<3000){if(pushQueued&&pushQueued.seq===seq)pushQueued=null;return Promise.resolve();}
+  if(!osReady()){
+    /* Dec 17, 2026, new phone: a set logged before the SDK/subscription
+       was known used to lose its notification forever. Queue this exact
+       rest and repair in the background instead. Cancel an old push only
+       when it points at a different (now wrong) end; a same-end push is
+       kept as fallback until the replacement is really posted. */
+    var oldEnd=pushScheduledEnd;
+    if(oldEnd&&oldEnd!==end){osCancelCurrent();osForget(oldEnd);}
+    osQueueSchedule(seq,end,exName,attempt,idemKey);
+    if(osPerm&&osEnabled()&&osKey()&&(!osOpted||!osSubId))osRepairSubscription(false);
+    return Promise.resolve();
+  }
+  if(pushQueued&&pushQueued.seq===seq)pushQueued=null;
   /* Start the cancel AND the new schedule in this same moment, never
      one after the other: if Soroush swipes to Instagram or texts right
      after logging a set, iOS can suspend this page before a "then"
@@ -1662,45 +1772,48 @@ function osDoSchedule(seq,end,exName){
      cancel names the old message id, so it cannot kill the new one.
      Both requests are keepalive, and OneSignal holds the push on its
      server (send_after), so it arrives at rest end whatever app he is
-     in, or with the phone locked. */
-  var oldEnd=pushScheduledEnd;
-  osCancelCurrent();
-  if(oldEnd)osForget(oldEnd); /* replaced: frees its rate-cap slot */
+     in, or with the phone locked. On the one retry, do not cancel or
+     forget again: the first attempt already did, and the shared
+     idempotency key prevents a duplicate schedule. */
+  if(attempt===0){
+    var replacedEnd=pushScheduledEnd;
+    osCancelCurrent();
+    if(replacedEnd)osForget(replacedEnd); /* replaced: frees its rate-cap slot */
+  }
   if(seq!==pushSeq||!osReady()||end-Date.now()<3000||!osRateOk(end))return Promise.resolve();
-  var body={app_id:OS_APP_ID,target_channel:"push",include_subscription_ids:[osSubId],
-    headings:{en:"Go"},contents:{en:"."},
-    url:"https://soroushfadaeinejad.github.io/lift-log/?restore=1",
-    send_after:new Date(end).toISOString(),ttl:300,web_push_topic:"lift-log-rest",
-    idempotency_key:osUuid()};
-  return osFetch(OS_API+"?c=push",{method:"POST",body:JSON.stringify(body)}).then(function(r){
-    var id=r&&r.body&&r.body.id;
-    if(!r.ok||!id)return;
-    if(seq!==pushSeq)return osCancelId(id,0); /* stale tap won the race: kill it */
-    pushMessageId=id;pushConfirmedEnd=end;pushScheduledEnd=end;
-    var a=osHistory();a.push(end);osSaveHistory(a);
-  }).catch(function(){});
+  return osPostSchedule(seq,end,exName,attempt,idemKey);
+}
+function pushFlushQueued(){
+  var q=pushQueued;
+  if(!q)return;
+  if(q.seq!==pushSeq||q.end-Date.now()<3000){pushQueued=null;osClearRetry();return;}
+  osReadSdk();
+  if(osReady()){pushQueued=null;osClearRetry();osDoSchedule(q.seq,q.end,q.exName,q.attempt,q.idemKey);return;}
+  if(osPerm&&osEnabled()&&osKey()&&(!osOpted||!osSubId))osRepairSubscription(false);
+  osQueueSchedule(q.seq,q.end,q.exName,q.attempt,q.idemKey);
 }
 function pushSchedule(end,debounceMs){
   saveSpot();
   var seq=++pushSeq,exName=pushExerciseLabel(pushExName||restEx);
   if(pushDebounce){clearTimeout(pushDebounce);pushDebounce=null;}
-  pushPending=null;pushConfirmedEnd=0;
+  pushPending=null;pushQueued=null;osClearRetry();pushConfirmedEnd=0;
   /* A fresh rest (or resume) is scheduled right now, in the tap
      itself. Only +/-15 and mid-rest exercise switches wait a moment,
      so repeated taps become one schedule; pushFlush sends that
      waiting one the instant he leaves the app. */
-  if(!debounceMs)return osDoSchedule(seq,end,exName);
+  if(!debounceMs)return osDoSchedule(seq,end,exName,0,osUuid());
   pushPending={seq:seq,end:end,exName:exName};
   pushDebounce=setTimeout(function(){pushDebounce=null;pushFlush();},debounceMs);
 }
 function pushFlush(){
   var p=pushPending;pushPending=null;
   if(pushDebounce){clearTimeout(pushDebounce);pushDebounce=null;}
-  if(p)return osDoSchedule(p.seq,p.end,p.exName);
+  if(p)return osDoSchedule(p.seq,p.end,p.exName,0,osUuid());
+  pushFlushQueued();
 }
 function pushCancel(){
   saveSpot();
-  ++pushSeq;pushConfirmedEnd=0;pushPending=null;
+  ++pushSeq;pushConfirmedEnd=0;pushPending=null;pushQueued=null;osClearRetry();
   if(pushDebounce){clearTimeout(pushDebounce);pushDebounce=null;}
   return osCancelCurrent();
 }
@@ -1710,10 +1823,8 @@ function pushCancel(){
 if(typeof document!=="undefined")document.addEventListener("visibilitychange",function(){if(document.hidden)pushFlush();});
 if(typeof window!=="undefined")window.addEventListener("pagehide",pushFlush);
 function osShouldShow(){return osKnown&&(!osReady()||osTestPending);}
-function osRefresh(){
-  try{
-    if(osSdk){osSubId=osSdk.User.PushSubscription.id||null;osOpted=!!osSdk.User.PushSubscription.optedIn;osPerm=!!osSdk.Notifications.permission;}
-  }catch(e){}
+function osRefresh(allowRepair){
+  osReadSdk();
   /* "On" only when every piece is really there on THIS phone:
      permission, an opted-in subscription, the setup key, and enabled.
      iOS Settings Banners/Sounds cannot be seen from here. */
@@ -1735,6 +1846,11 @@ function osRefresh(){
     if(typeof state!=="undefined"&&state.tab==="coach"&&typeof document!=="undefined"
       &&!!document.querySelector(".push-card")!==osShouldShow())render();
   }catch(e){}
+  /* Background-only self-repair: permission already granted but this
+     phone is not opted in/subscribed. No new box is shown for this;
+     the existing conditional setup card behavior is unchanged. */
+  if(allowRepair!==false&&osKnown&&!osFailed&&osPerm&&osEnabled()&&osKey()&&(!osOpted||!osSubId))osRepairSubscription(false);
+  if(osReady())pushFlushQueued();
 }
 /* Dec 15, 2026: the Rest notifications box was removed Dec 11, which
    left a NEW phone no way to allow, subscribe, or paste the setup key.
@@ -1765,7 +1881,7 @@ function pushHtml(){
 }
 function osAfterSetup(){
   osRefresh();
-  if(osReady())osTestPending=true; /* one test, then the card goes away */
+  if(osReady()){osTestPending=true;pushFlushQueued();} /* one test, then the card goes away */
   render();
 }
 function wirePush(){
@@ -1800,6 +1916,7 @@ if(typeof window!=="undefined"&&OS_APP_ID.indexOf("__")!==0){
       welcomeNotification:{disable:true}
     }).then(function(){
       try{OneSignal.User.PushSubscription.addEventListener("change",function(){osRefresh();});}catch(e){}
+      try{OneSignal.Notifications.addEventListener("permissionChange",function(){osRefresh();});}catch(e){}
       osKnown=true;osFailed=false;osRefresh();
     }).catch(function(){osKnown=true;osFailed=true;osRefresh();});
   });
@@ -1841,12 +1958,22 @@ function paintRest(){
     if(pb)pb.textContent="Pause";
   }
 }
+var restEndTimer=null;
+function armRestEndTimer(){
+  if(restEndTimer){clearTimeout(restEndTimer);restEndTimer=null;}
+  if(restPaused===null&&restEnd&&restEnd>Date.now()){
+    restEndTimer=setTimeout(function(){restEndTimer=null;paintRest();},restEnd-Date.now()+20);
+  }
+}
 function startRest(ex,secs){
+  /* Log set is a real tap: create/resume audio here, not only at rest
+     end when iOS may refuse to unlock it without a gesture. */
+  unlockAudio();
   restEx=ex?ex.name:"";pushExName=restEx;
   restTotal=secs||restFor(ex);
   restEnd=Date.now()+restTotal*1000;
   restPaused=null;restFired=false;
-  paintRest();pushSchedule(restEnd,0);
+  paintRest();armRestEndTimer();pushSchedule(restEnd,0);
 }
 function adjustRest(d){
   if(restPaused===null&&!restEnd)return;
@@ -1854,14 +1981,15 @@ function adjustRest(d){
   if(restEx){restBy[restEx]=restTotal;saveRestBy();}
   if(restPaused!==null){restPaused=Math.max(1000,restPaused+d*1000);}
   else{restEnd=Math.max(Date.now(),restEnd)+d*1000;if(restEnd<=Date.now())restEnd=Date.now()+1000;}
-  restFired=false;paintRest();if(restPaused!==null)pushCancel();else pushSchedule(restEnd,700);
+  restFired=false;paintRest();armRestEndTimer();if(restPaused!==null)pushCancel();else pushSchedule(restEnd,700);
 }
 function pauseRest(){
   if(restPaused===null&&restEnd&&restRemainingSec()>0){restPaused=Math.max(0,restEnd-Date.now());restEnd=0;}
   else if(restPaused!==null&&restPaused>0){restEnd=Date.now()+restPaused;restPaused=null;restFired=false;}
-  paintRest();if(restPaused!==null)pushCancel();else if(restEnd)pushSchedule(restEnd,0);
+  if(restPaused===null)unlockAudio();
+  paintRest();armRestEndTimer();if(restPaused!==null)pushCancel();else if(restEnd)pushSchedule(restEnd,0);
 }
-function skipRest(){restEnd=0;restPaused=null;pushExName="";paintRest();pushCancel();}
+function skipRest(){restEnd=0;restPaused=null;pushExName="";paintRest();armRestEndTimer();pushCancel();}
 /* Keep screen awake (Wake Lock API): a toggle in the workout view lets
    Soroush choose each workout whether the screen stays on, so the rest
    timer stays visible and the beep can fire. Default off, never persisted
