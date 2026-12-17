@@ -2158,37 +2158,41 @@ function planHtml(){
   h+=recentHtml();
   return h;
 }
-/* Watch reminder (Soroush, Dec 17, 2026): show the small pill once for
-   each workout session. Dismissal is remembered on this phone by the
-   workout's date, title, and start time, so resuming/reloading the same
-   workout does not nag again, while a later workout shows it again. */
-var WATCH_REMINDER_KEY="liftlog-watch-reminder-dismissed-v1";
+/* Watch reminder (Soroush, Dec 17, 2026): show the small pill every
+   time he enters a workout with Start workout or Resume. Yes/Skip only
+   dismisses it for that entry; leaving and starting/resuming again asks
+   again. The old v1 per-workout dismissal is cleared and never read, so
+   a Yes/Skip tapped earlier today cannot hide the blocking bar. */
+var WATCH_REMINDER_OLD_KEY="liftlog-watch-reminder-dismissed-v1";
+var watchReminderDismissedEntry=false;
+var watchReminderEntry=0;
 function watchReminderKey(w){
-  return w?[(w.dateISO||""),(w.title||w.t||""),(w.sortAt||"")].join("|"):"";
+  return w?[(w.dateISO||""),(w.title||w.t||""),(w.sortAt||""),watchReminderEntry].join("|"):"";
+}
+function clearOldWatchReminderDismissal(){
+  try{localStorage.removeItem(WATCH_REMINDER_OLD_KEY);}catch(e){}
+}
+function armWatchReminder(){
+  watchReminderEntry++;
+  watchReminderDismissedEntry=false;
+  watchReminderFocusedKey="";
+  watchReminderLastFocus="watch-reminder-yes";
+  clearOldWatchReminderDismissal();
 }
 function watchReminderDismissed(w){
-  try{
-    var keys=JSON.parse(localStorage.getItem(WATCH_REMINDER_KEY)||"[]");
-    return Array.isArray(keys)&&keys.indexOf(watchReminderKey(w))>=0;
-  }catch(e){return false;}
+  return !!w&&watchReminderDismissedEntry;
 }
 function dismissWatchReminder(){
   if(!state.workout)return;
-  try{
-    var keys=JSON.parse(localStorage.getItem(WATCH_REMINDER_KEY)||"[]");
-    if(!Array.isArray(keys))keys=[];
-    var key=watchReminderKey(state.workout);
-    keys=keys.filter(function(k){return k!==key;});
-    keys.push(key);
-    localStorage.setItem(WATCH_REMINDER_KEY,JSON.stringify(keys.slice(-20)));
-  }catch(e){}
+  watchReminderDismissedEntry=true;
+  clearOldWatchReminderDismissal();
   watchReminderFocusedKey="";
   watchReminderLastFocus="watch-reminder-yes";
   render();
 }
 function watchReminderHtml(w){
   if(!w||watchReminderDismissed(w))return "";
-  return '<div class="watch-reminder" role="status" aria-label="Start Traditional Strength Training on your Apple Watch"><span>⌚ Watch on?</span>'+
+  return '<div class="watch-reminder" data-watch-reminder-version="2" role="status" aria-label="Start Traditional Strength Training on your Apple Watch"><span>⌚ Watch on?</span>'+
   '<button class="watch-yes" id="watch-reminder-yes" type="button">Yes</button>'+
   '<button class="watch-skip" id="watch-reminder-skip" type="button">Skip</button></div>';
 }
@@ -2577,6 +2581,7 @@ function resumeWorkout(w){
   var exs=exercisesFromWorkoutRecord(w);
   state.viewing=null;
   state.workout={id:w.id||null,title:w.t,dateISO:w.dateISO,sortAt:w.sortAt||new Date().getTime(),exercises:exs};
+  armWatchReminder();
   state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.lastOpen=false;state.keepR="";state.keepW="";state.removeConfirmEx=-1;state.addExOpen=false;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
   toast("Picked up where you left off — your sets are saved");
   return true;
@@ -2641,6 +2646,7 @@ function applySpot(spot,finalTry){
     if(w.status==="finished"){state.tab="plan";spotScroll=0;return true;}
     state.workout={id:w.id||null,title:w.t,dateISO:w.dateISO,
       sortAt:w.sortAt||new Date().getTime(),exercises:exercisesFromWorkoutRecord(w)};
+    armWatchReminder();
     var oi=-1;
     state.workout.exercises.forEach(function(ex,i){if(oi<0&&spot.openExName&&ex.name===spot.openExName)oi=i;});
     if(oi<0&&typeof spot.openEx==="number")oi=spot.openEx;
@@ -4276,6 +4282,7 @@ function bind(){
       exs=exs.concat(addedExercisesFromRecord(prior,exs));
     }
     state.workout={id:prior?prior.id:null,title:plan.title,dateISO:iso,sortAt:prior?prior.sortAt:now.getTime(),exercises:exs};
+    armWatchReminder();
     state.openEx=0;state.showForm=false;state.wsOpen=false;state.showPlates=false;state.lastOpen=false;state.keepR="";state.keepW="";state.removeConfirmEx=-1;state.addExOpen=false;releaseWakeLock();state.keepAwake=false;render();window.scrollTo(0,0);
     if(prior)toast("Picked up where you left off — your sets are saved");
   };
