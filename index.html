@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-rest-alert-version="2">
+<html lang="en" data-rest-alert-version="3">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -1532,24 +1532,23 @@ function restRemainingSec(){
   if(!restEnd)return 0;
   return Math.max(0,Math.ceil((restEnd-Date.now())/1000));
 }
-/* Rest-timer beep: one shared AudioContext, unlocked on the first tap
-   anywhere in the app. iOS Safari starts an AudioContext created without
-   a user gesture SUSPENDED, so a brand-new context at beep time stays
-   silent — the old code made a new one on every beep. Three louder
-   beeps (880 Hz, 0.3s each) so it cuts through music in another app
-   while Lift Log is on screen. If the phone is locked or Lift Log is
-   backgrounded, iOS pauses the browser and the beep cannot fire on
-   time — that needs a native app, not this website. */
+/* Rest-timer beep: one shared AudioContext, unlocked only when a rest
+   timer starts (Log set / resume rest) — never on app open or a random
+   tap. Dec 18, 2026: opening Lift Log stopped Apple Music/YouTube
+   because every tap claimed a non-mixable "playback" audio session.
+   An "ambient" session mixes with other apps instead of interrupting
+   them, so music keeps playing and the beep plays over it. Trade-off:
+   ambient respects the Silent switch, so in Silent Mode the push
+   notification is the alert. Three beeps (880 Hz, 0.3s each). If the
+   phone is locked or Lift Log is backgrounded, iOS pauses the browser
+   and the beep cannot fire on time — the push covers that. */
 var beepCtx=null,beepPrimed=false;
-function setPlaybackAudioSession(){
-  /* iOS 16.4+ Home Screen apps: a playback session is the right route
-     for a timer alert and is less likely to be treated as quiet UI
-     sound. Guarded: older Safari simply ignores this. */
-  try{if(navigator.audioSession)navigator.audioSession.type="playback";}catch(e){}
+function setAmbientAudioSession(){
+  try{if(navigator.audioSession)navigator.audioSession.type="ambient";}catch(e){}
 }
 function unlockAudio(){
   try{
-    setPlaybackAudioSession();
+    setAmbientAudioSession();
     var AC=window.AudioContext||window.webkitAudioContext;
     if(!AC)return null;
     /* iOS can leave a context "interrupted" (call, Siri, route change)
@@ -1569,14 +1568,10 @@ function unlockAudio(){
     return beepCtx;
   }catch(e){return null;}
 }
-document.addEventListener("pointerdown",unlockAudio);
-document.addEventListener("touchstart",unlockAudio);
-document.addEventListener("click",unlockAudio);
-document.addEventListener("keydown",unlockAudio);
 function restBeep(){
   try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}
   try{
-    setPlaybackAudioSession();
+    setAmbientAudioSession();
     var a=unlockAudio();
     if(!a)return;
     var played=false;
