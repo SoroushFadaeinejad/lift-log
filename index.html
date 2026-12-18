@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-rest-alert-version="3">
+<html lang="en" data-rest-alert-version="4">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -1591,6 +1591,9 @@ function restBeep(){
         g.gain.exponentialRampToValueAtTime(0.0001,start+0.3);
         o.start(start);o.stop(start+0.32);
       });
+      /* Release the audio session right after the beeps so Lift Log
+         never holds the phone's audio between rests. */
+      setTimeout(function(){try{a.close();}catch(e){}if(beepCtx===a){beepCtx=null;beepPrimed=false;}},1600);
     };
     /* Scheduling into a suspended/interrupted context is silent; wait
        for the resume, then beep. One bounded second check covers iOS
@@ -1961,9 +1964,10 @@ function armRestEndTimer(){
   }
 }
 function startRest(ex,secs){
-  /* Log set is a real tap: create/resume audio here, not only at rest
-     end when iOS may refuse to unlock it without a gesture. */
-  unlockAudio();
+  /* No audio here: creating/resuming an AudioContext on Log set paused
+     YouTube/Apple Music on Soroush's iPhone (Dec 18, 2026). Audio is
+     created only at the beep moment, in an ambient (mixable) session,
+     and closed right after so nothing holds the phone's audio. */
   restEx=ex?ex.name:"";pushExName=restEx;
   restTotal=secs||restFor(ex);
   restEnd=Date.now()+restTotal*1000;
@@ -1981,7 +1985,6 @@ function adjustRest(d){
 function pauseRest(){
   if(restPaused===null&&restEnd&&restRemainingSec()>0){restPaused=Math.max(0,restEnd-Date.now());restEnd=0;}
   else if(restPaused!==null&&restPaused>0){restEnd=Date.now()+restPaused;restPaused=null;restFired=false;}
-  if(restPaused===null)unlockAudio();
   paintRest();armRestEndTimer();if(restPaused!==null)pushCancel();else if(restEnd)pushSchedule(restEnd,0);
 }
 function skipRest(){restEnd=0;restPaused=null;pushExName="";paintRest();armRestEndTimer();pushCancel();}
