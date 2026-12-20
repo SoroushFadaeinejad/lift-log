@@ -653,7 +653,7 @@ function m(name,sets,reps,note){return{name:name,main:true,sets:sets,reps:reps,n
 function a(name,sets,reps,note){return{name:name,main:false,sets:sets,reps:reps,note:note||""};}
 var WEEK=[
  {title:"Chest and biceps",note:"Heavy chest first, arms after.",groups:[
-  {muscle:"Chest",exercises:[m("Bench Press",4,6,"Heavy. Last set: push hard, almost to your limit."),m("Incline Dumbbell Press",4,8),a("Machine Chest Press",3,10),a("Dumbbell Flyes",3,12,DROP)]},
+  {muscle:"Chest",exercises:[m("Bench Press",4,10,"45 lb each side. Last set: push hard, almost to your limit."),m("Incline Dumbbell Press",4,8),a("Machine Chest Press",3,10),a("Dumbbell Flyes",3,12,DROP)]},
   {muscle:"Biceps",exercises:[m("Biceps Curl",4,8),a("Preacher Curl",3,10),a("Hammer Curl",3,10),a("Cable Curl",3,12,DROP)]}]},
  {title:"Back and triceps",note:"Pull heavy, squeeze every row.",groups:[
   {muscle:"Back",exercises:[m("Pull-Up",4,8,"Add weight when you can do 8 on every set."),m("Barbell Row",4,6,"Heavy. Flat back, pull to the belly."),a("Dumbbell Row",3,10),a("Straight-Arm Pulldown",3,12,"Squeeze the lats for 2 seconds.")]},
@@ -677,7 +677,7 @@ var WEEK=[
    Only used after Soroush taps "Use this phase". */
 var WEEK2=[
  {title:"Chest and biceps",note:"Heavy chest first, arms after.",groups:[
-  {muscle:"Chest",exercises:[m("Bench Press",4,6,"Heavy. Last set: push hard, almost to your limit."),m("Incline Dumbbell Press",4,8),a("Machine Chest Press",3,10),a("Cable Fly",3,12,DROP)]},
+  {muscle:"Chest",exercises:[m("Bench Press",4,10,"45 lb each side. Last set: push hard, almost to your limit."),m("Incline Dumbbell Press",4,8),a("Machine Chest Press",3,10),a("Cable Fly",3,12,DROP)]},
   {muscle:"Biceps",exercises:[m("Biceps Curl",4,8),a("Preacher Curl",3,10),a("Hammer Curl",3,10),a("Cable Curl",3,12,DROP)]}]},
  {title:"Back and triceps",note:"Pull heavy, squeeze every row.",groups:[
   {muscle:"Back",exercises:[m("Pull-Up",4,8,"Add weight when you can do 8 on every set."),m("Barbell Row",4,6,"Heavy. Flat back, pull to the belly."),a("Dumbbell Row",3,10),a("Straight-Arm Pulldown",3,12,"Squeeze the lats for 2 seconds.")]},
@@ -3252,6 +3252,20 @@ function exerciseSessions(name){
 function nextWeightFromSessions(sessions,plan){
   if(!sessions||!sessions.length)return null;
   var last=sessions[sessions.length-1],w=workingWeight(last.sets);
+  /* Dec 20, 2026: one lighter logged session must not erase real
+     strength. Bench was logged 110 one Sunday but he does 135
+     (45 each side) for 10. Use the best working weight from the
+     last 35 days as the floor, unless last time was Heavy. */
+  if(validFeeling(last.feeling)!=="heavy"){
+    var lastD=isoToDate(last.dateISO);
+    sessions.forEach(function(x){
+      var d=isoToDate(x.dateISO);
+      if(!d||!lastD||(lastD.getTime()-d.getTime())>35*864e5)return;
+      if(validFeeling(x.feeling)==="heavy")return;
+      var xw=workingWeight(x.sets);
+      if(xw>w&&sessionSuccessful(x.sets,plan))w=xw;
+    });
+  }
   if(!w)return {weight:0,working:0,reason:"bodyweight",feeling:last.feeling||""};
   var ok=sessionSuccessful(last.sets,plan),f=validFeeling(last.feeling);
   if(f==="easy"&&ok)return {weight:w+5,working:w,reason:"easy",feeling:f,success:ok};
