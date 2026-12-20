@@ -3646,13 +3646,13 @@ function cardioSuggestionText(){
   }
   /* Trainer rotation (approved Dec 20, 2026): different cardio by day,
      easy after legs, skip is ok and Saturday makes it up. */
-  if(dow===0)return "Incline walk, 15 minutes after weights. Incline 8, speed 3.2. Skip is ok.";
-  if(dow===1)return "Elliptical, 15 minutes after weights. Skip is ok.";
+  if(dow===0)return "Incline walk, 20 minutes after weights. Incline 8, speed 3.2. For love handles. Skip is ok.";
+  if(dow===1)return "Elliptical, 20 minutes after weights. For love handles. Skip is ok.";
   if(dow===2)return "Easy cycling, 10-15 minutes after weights, or skip. Legs recover first.";
-  if(dow===3)return "StairMaster, 12-15 minutes after weights. Skip is ok.";
-  if(dow===4)return "Incline walk, 15 minutes after weights. Incline 8, speed 3.2. Skip is ok.";
+  if(dow===3)return "StairMaster, 15-20 minutes after weights. For love handles. Skip is ok.";
+  if(dow===4)return "Incline walk, 20 minutes after weights. Incline 8, speed 3.2. For love handles. Skip is ok.";
   if(dow===5)return "Easy cycling, 10-15 minutes after weights, or skip. Legs recover first.";
-  return "Elliptical or easy walk, 25-30 minutes. Longer today if you skipped cardio this week.";
+  return "Elliptical or easy walk, 35-40 minutes. For love handles. Longer today if you skipped cardio this week.";
 }
 function trainerCardioText(){
   return "Suggestion: "+cardioSuggestionText()+" Log it here if you want it in your history.";
