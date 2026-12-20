@@ -2594,7 +2594,7 @@ function cardioHtml(){
     if(d>=weekStart&&d<=weekEnd){weekMinutes+=Number(c.minutes)||0;weekTimes++;}
   });
   weekMinutes=Math.round(weekMinutes*100)/100;
-  var quickTypes=[["Stairs","StairMaster"],["Cycling","Stationary Cycling"],["Treadmill","Incline Treadmill Walk"],["Walk","Easy Walk"]];
+  var quickTypes=[["Stairs","StairMaster"],["Cycling","Stationary Cycling"],["Treadmill","Incline Treadmill Walk"],["Elliptical","Elliptical"]];
   var moreTypesOpen=!!state.cardioMoreTypesOpen,moreDetailsOpen=!!state.cardioMoreDetailsOpen;
   var h='<header class="tab-hero"><h1>Cardio <span class="emo">❤️</span></h1><p class="sub">Good for your heart. Easy does it.</p>'+
   (watchSyncReady?'<p class="small mute cardio-connected">Apple Watch connected</p>':"")+
@@ -3628,9 +3628,15 @@ function cardioSuggestionText(){
     if(done&&done.t)title=done.t;
     else{var idx=planIndex(dow);if(idx>=0&&currentWeek()[idx])title=currentWeek()[idx].title;}
   }
-  if(/glutes|legs/i.test(title))return dow===2?"Easy cycling, 10 minutes after weights.":"Easy cycling, 15 minutes after weights.";
-  if(/chest|back|shoulders|arms|biceps|triceps/i.test(title))return "Incline treadmill walk, 15 minutes after weights.";
-  return "Easy walk, 20 minutes.";
+  /* Trainer rotation (approved Dec 20, 2026): different cardio by day,
+     easy after legs, skip is ok and Saturday makes it up. */
+  if(dow===0)return "Incline walk, 15 minutes after weights. Incline 8, speed 3.2. Skip is ok.";
+  if(dow===1)return "Elliptical, 15 minutes after weights. Skip is ok.";
+  if(dow===2)return "Easy cycling, 10-15 minutes after weights, or skip. Legs recover first.";
+  if(dow===3)return "StairMaster, 12-15 minutes after weights. Skip is ok.";
+  if(dow===4)return "Incline walk, 15 minutes after weights. Incline 8, speed 3.2. Skip is ok.";
+  if(dow===5)return "Easy cycling, 10-15 minutes after weights, or skip. Legs recover first.";
+  return "Elliptical or easy walk, 25-30 minutes. Longer today if you skipped cardio this week.";
 }
 function trainerCardioText(){
   return "Suggestion: "+cardioSuggestionText()+" Log it here if you want it in your history.";
