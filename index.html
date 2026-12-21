@@ -3280,7 +3280,7 @@ function nextWeightFromSessions(sessions,plan){
       if((xf&&xf!=="ok")||workingWeight(x.sets)!==w||!sessionSuccessful(x.sets,plan))break;
       streak.unshift(x);
     }
-    var d1=isoToDate(streak[0].dateISO),d2=isoToDate(last.dateISO);
+    var d1=streak.length?isoToDate(streak[0].dateISO):null,d2=isoToDate(last.dateISO);
     var span=(d1&&d2)?Math.round((d2.getTime()-d1.getTime())/864e5):0;
     if(streak.length>=3&&span>=14)return {weight:w+5,working:w,reason:"weeks",feeling:f,success:true,sessions:streak.length,span:span};
   }
