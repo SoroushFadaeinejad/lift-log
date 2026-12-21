@@ -4337,14 +4337,15 @@ function coachShortFeedback(tw,plan,doneToday,ip){
   return lines.join(" ");
 }
 function coachHtml(){
+  function safeCoach(fn){try{return fn();}catch(e){console.error("Lift Log coach section failed",e);return "";}}
   var idx=planIndex(dow), plan=idx>=0?currentWeek()[idx]:null, doneToday=completedForDateISO(dateISOOf(today));
   var sets=0;HISTORY.forEach(function(w){sets+=histSets(w);});
   var cmin=0;CARDIO_HISTORY.forEach(function(c){cmin+=Number(c.minutes)||0;});
   var j='<section class="card journal-card"><h2><button type="button" class="journal-toggle" id="journal-toggle" aria-expanded="'+(state.journalOpen?"true":"false")+'" aria-controls="journal-body"><span>Journal</span><span class="journal-action"><span id="journal-action-label">'+(state.journalOpen?"Hide":"Show")+'</span> <span class="journal-chev" aria-hidden="true">▾</span></span></button></h2>'+
   '<p class="small mute" id="journal-summary" style="margin:8px 0 0">'+HISTORY.filter(function(w){return histSets(w)>0;}).length+" past workouts · "+CARDIO_HISTORY.length+' cardio sessions</p>'+
   '<p class="small sync'+(state.sync==="error"?" err":"")+'" id="sync-status" role="status">'+esc(syncText())+"</p>"+
-  '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+historyHtml()+"</div></section>";
-  var tw=trainerWeek();
+  '<div id="journal-body"'+(state.journalOpen?"":" hidden")+">"+safeCoach(historyHtml)+"</div></section>";
+  var tw;try{tw=trainerWeek();}catch(e){console.error(e);tw={done:[],skipped:[]};}
   var ip=inProgressWorkout(); if(ip&&!histSets(ip))ip=null;
   var ipToday=!!(ip&&ip.dateISO===dateISOOf(today)&&!doneToday);
   var todayText=doneToday?("Done today · "+doneToday.t+" · "+histSets(doneToday)+" sets")
@@ -4364,12 +4365,11 @@ function coachHtml(){
   '<div class="coach-pills"><span class="coach-pill'+(doneToday?" done":"")+'"><i></i>'+esc(todayText)+'</span><span class="coach-pill"><i></i>'+tw.done.length+' done this week</span></div>'+
   '<div class="coach-hero-note"><p>'+esc(coachNote)+'</p>'+cardioLine+
   '<div class="coach-feedback"><p class="tip">Coach feedback</p><p>'+esc((function(){try{return coachShortFeedback(tw,plan,doneToday,doneToday?null:ip);}catch(e){console.error(e);return "Good work, Soroush. Keep going.";}})())+'</p></div></div></header>';
-  function safeCoach(fn){try{return fn();}catch(e){console.error("Lift Log coach section failed",e);return "";}}
   var h='<div class="coach-tab">'+hero+safeCoach(pushHtml)+(doneToday?safeCoach(function(){return feedbackHtml(doneToday);}):"")+safeCoach(muscleBalanceHtml)+safeCoach(progressHtml)+j+safeCoach(phaseCardHtml)+safeCoach(askHtml)+
   '<section class="card weight-card"><h2>My weight</h2><div class="log">'+
   '<div class="chips" style="grid-column:1/-1"><button class="chip'+(weightUnit==="lb"?" sel":"")+'" data-wunit="lb" type="button">lb</button><button class="chip'+(weightUnit==="kg"?" sel":"")+'" data-wunit="kg" type="button">kg</button></div><label>Weight ('+weightUnit+')<input aria-label="My weight" id="bw" type="number" inputmode="decimal" min="0" step="any" value="'+esc(state.bodyWeight)+'" placeholder="'+(weightUnit==="kg"?"86":"190")+'" /></label>'+
   '<label>&nbsp;<button class="btn" id="bw-save" style="width:100%">Save</button></label></div>'+
-  (BODY_WEIGHTS.length?'<p class="small mute">Last saved: '+esc(unitText(BODY_WEIGHTS[0].lb))+" · "+esc(BODY_WEIGHTS[0].d)+"</p>":'<p class="small mute">No weight saved yet.</p>')+"</section>"+backupHtml()+"</div>";
+  (BODY_WEIGHTS.length?'<p class="small mute">Last saved: '+esc(unitText(BODY_WEIGHTS[0].lb))+" · "+esc(BODY_WEIGHTS[0].d)+"</p>":'<p class="small mute">No weight saved yet.</p>')+"</section>"+safeCoach(backupHtml)+"</div>";
   return h;
 }
 /* Keep the live conversion text under the weight box in step. */
