@@ -3257,15 +3257,28 @@ function nextWeightFromSessions(sessions,plan){
   /* Dec 20, 2026: one lighter logged session must not erase real
      strength. Bench was logged 110 one Sunday but he does 135
      (45 each side) for 10. Use the best working weight from the
-     last 35 days as the floor, unless last time was Heavy. */
+     last 35 days as the floor, unless last time was Heavy.
+     Dec 22, 2026: the floor only rescues ONE lighter session.
+     Hip Thrust hit 210 on Dec 8, then 160/180/180 — that older
+     best is stale, so today follows the last session (180),
+     not a 180->210 jump. Two or more sessions after the best
+     means the newer weight is the real working weight. */
   if(validFeeling(last.feeling)!=="heavy"){
     var lastD=isoToDate(last.dateISO);
-    sessions.forEach(function(x){
+    sessions.forEach(function(x,idx){
+      if(idx<sessions.length-2)return;
       var d=isoToDate(x.dateISO);
       if(!d||!lastD||(lastD.getTime()-d.getTime())>35*864e5)return;
       if(validFeeling(x.feeling)==="heavy")return;
       var xw=workingWeight(x.sets);
-      if(xw>w&&sessionSuccessful(x.sets,plan))w=xw;
+      /* Bench Dec 6 was 135x9,135x10,155x8,155x8: not every set
+         hit the 10-rep plan, but it is real 135 strength. A floor
+         candidate counts when its working-weight sets came within
+         2 reps of plan. */
+      var nearPlan=x.sets.length>=(Number(plan&&plan.sets)||0)&&
+        x.sets.filter(function(y){return (Number(y[0])||0)>=xw;})
+          .every(function(y){return (Number(y[1])||0)>=(Number(plan&&plan.reps)||0)-2;});
+      if(xw>w&&(sessionSuccessful(x.sets,plan)||nearPlan))w=xw;
     });
   }
   if(!w)return {weight:0,working:0,reason:"bodyweight",feeling:last.feeling||""};
