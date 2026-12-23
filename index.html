@@ -3281,9 +3281,20 @@ function nextWeightFromSessions(sessions,plan){
       if(xw>w&&(sessionSuccessful(x.sets,plan)||nearPlan))w=xw;
     });
   }
-  if(!w)return {weight:0,working:0,reason:"bodyweight",feeling:last.feeling||""};
+  /* Dec 22, 2026 (Back Extension): never jump +30/35. If last
+     session succeeded, build gradually from it: floor capped at
+     last+5 and no extra Easy bonus on top (145 easy -> 150, not
+     old Nov 30 best 175+5=180). If last session missed (Bench
+     light day), floor rescue is capped at last+25 (110 -> 135). */
+  var lastW=workingWeight(last.sets),floored=false;
   var ok=sessionSuccessful(last.sets,plan),f=validFeeling(last.feeling);
-  if(f==="easy"&&ok)return {weight:w+5,working:w,reason:"easy",feeling:f,success:ok};
+  if(w>lastW){
+    var cap=ok?lastW+5:lastW+25;
+    if(lastW>0&&w>cap)w=cap;
+    floored=w>lastW;
+  }
+  if(!w)return {weight:0,working:0,reason:"bodyweight",feeling:last.feeling||""};
+  if(f==="easy"&&ok)return {weight:floored?w:w+5,working:w,reason:"easy",feeling:f,success:ok};
   if(f==="heavy")return {weight:ok?w:Math.max(5,w-5),working:w,reason:ok?"heavy":"heavy-missed",feeling:f,success:ok};
   if(f==="easy")return {weight:w,working:w,reason:"easy-missed",feeling:f,success:ok};
   if(ok){
@@ -3295,7 +3306,7 @@ function nextWeightFromSessions(sessions,plan){
     }
     var d1=streak.length?isoToDate(streak[0].dateISO):null,d2=isoToDate(last.dateISO);
     var span=(d1&&d2)?Math.round((d2.getTime()-d1.getTime())/864e5):0;
-    if(streak.length>=3&&span>=14)return {weight:w+5,working:w,reason:"weeks",feeling:f,success:true,sessions:streak.length,span:span};
+    if(streak.length>=3&&span>=14)return {weight:floored?w:w+5,working:w,reason:"weeks",feeling:f,success:true,sessions:streak.length,span:span};
   }
   return {weight:w,working:w,reason:f==="ok"?"ok":"keep",feeling:f,success:ok};
 }
