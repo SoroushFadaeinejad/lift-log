@@ -779,7 +779,7 @@ var restMuscle={};
 try{restMuscle=JSON.parse(localStorage.getItem("liftlog-restMuscle")||"{}")||{};}catch(e){restMuscle={};}
 function restGroupSecs(g){
   var v=Number(restMuscle[g]);
-  return (v>=30&&v<=300)?v:(REST_DEFAULTS[g]||90);
+  return (v>=60&&v<=300)?v:(REST_DEFAULTS[g]||90);
 }
 function muscleForRest(ex){
   if(!ex||!ex.name)return null;
@@ -792,8 +792,10 @@ function muscleForRest(ex){
   if(!found&&typeof ADD_EXTRAS!=="undefined")ADD_EXTRAS.forEach(function(c){if(!found&&c.name===cn)found=c.muscle;});
   return (found&&REST_GROUPS.indexOf(found)>=0)?found:null;
 }
+function validRestOverride(v){v=Number(v);return (v>=60&&v<=300)?v:null;}
 function restLabelFor(ex){
-  if(ex&&restBy[ex.name]!==undefined)return "Rest "+fmtT(restBy[ex.name])+" · your time for this exercise";
+  var ov=ex?validRestOverride(restBy[ex.name]):null;
+  if(ov!==null)return "Rest "+fmtT(ov)+" · your time for this exercise";
   var g=muscleForRest(ex);
   return g?("Rest "+fmtT(restGroupSecs(g))+" · "+g):("Rest "+fmtT(90));
 }
@@ -1521,7 +1523,8 @@ function replayJournal(){
   writeLocal();
 })();
 function restFor(ex){
-  if(ex&&restBy[ex.name]!==undefined)return restBy[ex.name];
+  var ov=ex?validRestOverride(restBy[ex.name]):null;
+  if(ov!==null)return ov;
   var g=muscleForRest(ex);
   return g?restGroupSecs(g):90;
 }
@@ -2016,7 +2019,7 @@ function startRest(ex,secs){
 function adjustRest(d){
   if(restPaused===null&&!restEnd)return;
   primeAudioForRest(); /* tap: recovery prime only, no-op when healthy */
-  restTotal=Math.max(15,restTotal+d);
+  restTotal=Math.max(60,restTotal+d); /* floor 60: -15 taps must never save a tiny permanent rest (Dec 26, 2026) */
   if(restEx){restBy[restEx]=restTotal;saveRestBy();}
   if(restPaused!==null){restPaused=Math.max(1000,restPaused+d*1000);}
   else{restEnd=Math.max(Date.now(),restEnd)+d*1000;if(restEnd<=Date.now())restEnd=Date.now()+1000;}
