@@ -2298,7 +2298,7 @@ function doneMessageHtml(plan,doneRec){
 }
 function planHtml(){
   var idx=planIndex(state.selected), plan=idx>=0?currentWeek()[idx]:null;
-  var doneSel=completedForDateISO(dayDateISO(state.selected));
+  var doneSel=completedForDateISO(dayDateISO(state.selected))||makeupForWeekday(state.selected);
   var h='<header class="tab-hero"><h1>Your week</h1>'+noticeHtml()+"</header>";
   var prog=inProgressWorkout();
   if(prog){
@@ -2313,7 +2313,7 @@ function planHtml(){
   for(var i=0;i<7;i++){
     var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+(i-dow));
     var pi=planIndex(i);
-    var doneW=completedForDateISO(dateISOOf(d));
+    var doneW=completedForDateISO(dateISOOf(d))||makeupForWeekday(i);
     h+='<button class="dbtn'+(i===dow?" today":"")+(i===state.selected?" sel":"")+(doneW?" done":"")+'" data-day="'+i+'" aria-label="'+DAY_NAMES[i]+'"><span>'+DAY_SHORT[i]+"</span><b>"+d.getDate()+"</b><i>"+(doneW?"✓":(pi>=0?"lift":"rest"))+"</i></button>";
   }
   h+="</div>";
@@ -2627,7 +2627,7 @@ function workoutHtml(){
   '</select></label>'+
   '<button class="btn wide" id="add-ex-btn" style="margin-top:14px">Add exercise</button>'+
   '</section>':"");
-  h+='<button class="btn fin" id="finish">Finish workout</button>';
+  h+='<button class="btn fin" id="finish"'+(saving.workout?' disabled':'')+'>'+(saving.workout?"Saving…":"Finish workout")+'</button>';
   return h;
 }
 function cardioHtml(){
@@ -2741,7 +2741,45 @@ function planForWorkout(w){
     var idx=planIndex(wd);
     if(idx>=0&&week[idx]&&week[idx].title===w.t)return week[idx];
   }
-  return findPlanByTitle(w.t);
+  /* Dec 26, 2026 swap fix: Tue heavy and Fri pump share the title
+     "Glutes and legs", so a Friday workout done Saturday (rest day,
+     planIndex -1) must not fall back to the first title match
+     (Tuesday). Pick the same-title plan whose exercises match the
+     logged ones; ties go to the plan whose usual weekday (Sun=0..
+     Fri=5) is closest to the workout date. */
+  var logged={};(w.ex||[]).forEach(function(e){if(e[0])logged[canonName(e[0])]=true;});
+  var best=null,bestScore=-1,bestDist=99;
+  [WEEK,WEEK2].forEach(function(wk,wi){
+    wk.forEach(function(day,di){
+      if(day.title!==w.t)return;
+      var score=0;
+      day.groups.forEach(function(g){g.exercises.forEach(function(ex){
+        if(logged[canonName(ex.name)])score++;
+      });});
+      if(wk===week)score+=0.5;
+      var dist=wd>=0?Math.abs(di-wd):99;
+      if(score>bestScore||(score===bestScore&&dist<bestDist)){
+        best=day;bestScore=score;bestDist=dist;
+      }
+    });
+  });
+  return best||findPlanByTitle(w.t);
+}
+/* A workout done later the same week for the same plan (Friday
+   glutes done Saturday) counts as that day made up, not skipped.
+   Plan identity is the note, so Tuesday heavy is never "made up"
+   by Friday pump just because the titles match. */
+function makeupForWeekday(i){
+  var pi=planIndex(i);if(pi<0)return null;
+  var plan=currentWeek()[pi];if(!plan)return null;
+  var fromISO=dayDateISO(i),toISO=dayDateISO(6),found=null;
+  HISTORY.forEach(function(w){
+    if(found||w.status!=="finished"||histSets(w)<=0)return;
+    if(!w.dateISO||w.dateISO<=fromISO||w.dateISO>toISO||w.t!==plan.title)return;
+    var wp=planForWorkout(w);
+    if(wp&&wp.note===plan.note)found=w;
+  });
+  return found;
 }
 function exercisesFromWorkoutRecord(w){
   var plan=planForWorkout(w),exs=[];
@@ -3515,21 +3553,15 @@ function bodyWeightText(){
   return BODY_WEIGHTS.map(function(w){return "- "+w.d+": "+unitText(w.lb);}).join("\n");
 }
 function weekStatusText(){
-  var week=currentWeek(),lines=[];
-  for(var i=0;i<7;i++){
-    var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+(i-dow));
-    var pi=planIndex(i);
-    var label=DAY_SHORT[i]+" "+MONTH_SHORT[d.getMonth()]+" "+d.getDate();
-    if(pi<0){lines.push(label+": Rest day");continue;}
-    var plan=week[pi];
-    var done=completedForDateISO(dateISOOf(d));
-    var status;
-    if(done)status="DONE ("+histSets(done)+" sets)";
-    else if(i<dow)status="SKIPPED / MISSED";
-    else if(i===dow)status="Not done yet";
-    else status="Upcoming";
-    lines.push(label+": "+(plan?plan.title:"Workout")+" \u2014 "+status);
-  }
+  var lines=[];
+  weekDayStatus().forEach(function(d){
+    if(d.status==="rest"){lines.push(d.label+": Rest day");return;}
+    var status=d.status==="done"?("DONE ("+d.sets+" sets)"):
+      d.status==="madeup"?"DONE (made up later this week)":
+      d.status==="skipped"?"SKIPPED / MISSED":
+      d.status==="today"?"Not done yet":"Upcoming";
+    lines.push(d.label+": "+d.title+" \u2014 "+status);
+  });
   return lines.join("\n");
 }
 function aboutMeText(){
@@ -3582,10 +3614,16 @@ function weekDayStatus(){
     var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+(i-dow));
     var pi=planIndex(i);
     var label=DAY_SHORT[i]+" "+MONTH_SHORT[d.getMonth()]+" "+d.getDate();
-    if(pi<0){out.push({day:DAY_SHORT[i],label:label,title:"Rest day",status:"rest",sets:0});continue;}
-    var plan=week[pi];
     var done=completedForDateISO(dateISOOf(d));
-    var st=done?"done":(i<dow?"skipped":(i===dow?"today":"upcoming"));
+    if(pi<0){
+      /* A workout finished on the rest day (Saturday makeup) is
+         done, not rest. */
+      if(done)out.push({day:DAY_SHORT[i],label:label,title:done.t,status:"done",sets:histSets(done)});
+      else out.push({day:DAY_SHORT[i],label:label,title:"Rest day",status:"rest",sets:0});
+      continue;
+    }
+    var plan=week[pi];
+    var st=done?"done":(i<dow?(makeupForWeekday(i)?"madeup":"skipped"):(i===dow?"today":"upcoming"));
     out.push({day:DAY_SHORT[i],label:label,title:plan?plan.title:"Workout",status:st,sets:done?histSets(done):0});
   }
   return out;
@@ -4606,7 +4644,7 @@ function bind(){
     });
   };
   var ve=document.getElementById("view-edit");
-  if(ve)ve.onclick=function(){var w=completedForDateISO(dayDateISO(state.selected));if(w)openViewing(w);};
+  if(ve)ve.onclick=function(){var w=completedForDateISO(dayDateISO(state.selected))||makeupForWeekday(state.selected);if(w)openViewing(w);};
   Array.prototype.forEach.call(document.querySelectorAll("[data-view]"),function(b){
     b.onclick=function(){
       var id=b.getAttribute("data-view"),w=null;
@@ -4903,7 +4941,7 @@ function bind(){
   var fin=document.getElementById("finish");
   if(fin)fin.onclick=function(){
     if(saveBlocked()){toast("Wrong copy of Lift Log — nothing was saved here.");return;}
-    if(saving.workout)return;
+    if(saving.workout){toast("Saving… one moment");return;}
     var total=0;
     state.workout.exercises.forEach(function(ex){total+=ex.logged.length;});
     if(!total){
@@ -5481,10 +5519,21 @@ function initFirebase(){
   });
   firebaseHistoryReady.catch(function(){});
 }
+/* Dec 24, 2026: a cloud write on bad gym wifi can hang forever (the
+   Firestore promise never settles), which stalled the whole save queue
+   and left Finish workout doing nothing. The record is already safe on
+   this phone (journal + localStorage) before any cloud write, so bound
+   every cloud wait: on timeout treat it as local-only and let the
+   journal/retry push it up later. */
+function withCloudTimeout(promise,ms){
+  return Promise.race([promise,new Promise(function(resolve,reject){
+    setTimeout(function(){reject(new Error("Cloud save timed out"));},ms);
+  })]);
+}
 function waitForFirebase(){
   if(!firebaseAuthReady)return Promise.reject(new Error("Firebase is not ready"));
   var historyWait=firebaseHistoryReady?firebaseHistoryReady.catch(function(){return null;}):Promise.resolve(null);
-  return historyWait.then(function(){return firebaseAuthReady;});
+  return withCloudTimeout(historyWait.then(function(){return firebaseAuthReady;}),3000);
 }
 function saveWorkoutRecord(record){
   if(saveBlocked())return Promise.reject(blockedError());
@@ -5493,12 +5542,12 @@ function saveWorkoutRecord(record){
      to "local" and the record is pushed up on the next reconnect. */
   upsertWorkoutLocal(record);
   writeLocal();
-  return waitForFirebase().then(function(){
+  return withCloudTimeout(waitForFirebase().then(function(){
     if(superseded(record))return null;
     var ref=record.id?userRef().collection("workouts").doc(record.id):userRef().collection("workouts").doc();
     record.id=ref.id;
     return ref.set(workoutDocData(record));
-  }).then(function(){
+  }),5000).then(function(){
     upsertWorkoutLocal(record);
     writeLocal();
     state.sync="ready";
@@ -5612,7 +5661,7 @@ function queueWorkoutSave(status){
       return saveWorkoutRecord(record);
     }).then(function(){
       if(state.workout&&state.workout.title===record.t)state.workout.id=record.id;
-      state.sync="ready";
+      if(state.sync!=="local")state.sync="ready";
     }).catch(function(err){
       /* Firebase unreachable — the set is safe on this phone; it syncs
          when the connection comes back. */
