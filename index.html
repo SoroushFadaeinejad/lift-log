@@ -2566,7 +2566,8 @@ function workoutHtml(){
          20-25% below the set before it (45 -> 35), in the same
          box, editable. A typed weight (keepW) always wins, and
          extra sets after the plan are not dropped again. */
-      if(state.keepW===""&&ex.logged.length===Number(ex.sets)-1&&isDropLastSetNote(ex.note)){
+      var dropFinalSet=ex.logged.length===Number(ex.sets)-1&&isDropLastSetNote(ex.note);
+      if(state.keepW===""&&dropFinalSet){
         var dropBase=last?Number(last.w):Number(canonicalPrefill);
         if(dropBase>0)canonicalPrefill=dropLastSetCanonical(dropBase,eq);
       }
@@ -2588,7 +2589,9 @@ function workoutHtml(){
          stays 8), not the planned reps again. Plan text is unchanged. */
       /* Learned Triceps Dips follow that set's target (7, 7, 6, 6);
          typed reps still win, so he can always change the number. */
-      var repsPrefill=state.keepR!==""?state.keepR:(ex.repTargets&&doneCount<ex.repTargets.length?ex.repTargets[doneCount]:(last&&Number(last.r)>0?last.r:ex.reps));
+      /* Drop last set is to failure: reps box starts empty so he
+         enters what he actually did; typed reps still survive. */
+      var repsPrefill=state.keepR!==""?state.keepR:(dropFinalSet?"":(ex.repTargets&&doneCount<ex.repTargets.length?ex.repTargets[doneCount]:(last&&Number(last.r)>0?last.r:ex.reps)));
       h+='<div class="ex-next"><b>'+esc(nextLabel)+'</b><span>'+setsLeft+' left</span></div>';
       h+='<div class="log weight-log">'+
       '<label>'+esc(gymInputLabel(eq))+'<input aria-label="Weight" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" data-rendered="'+esc(prefill)+'" data-canonical="'+esc(canonicalPrefill)+'" placeholder="0" /></label>'+
