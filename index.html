@@ -2562,11 +2562,17 @@ function armWatchReminder(){
   clearOldWatchReminderDismissal();
 }
 function watchReminderDismissed(w){
-  return !!w&&watchReminderDismissedEntry;
+  if(!w)return false;
+  if(watchReminderDismissedEntry)return true;
+  /* Jan 1, 2027: dismissal must survive close/reopen of the same
+     workout. The blocking pill reappeared off-screen after reopen
+     and every exercise row looked unopenable. */
+  try{return localStorage.getItem("liftlog-watch-reminder-dismissed-v2")===[(w.dateISO||""),(w.title||w.t||"")].join("|");}catch(e){return false;}
 }
 function dismissWatchReminder(){
   if(!state.workout)return;
   watchReminderDismissedEntry=true;
+  try{localStorage.setItem("liftlog-watch-reminder-dismissed-v2",[(state.workout.dateISO||""),(state.workout.title||state.workout.t||"")].join("|"));}catch(e){}
   clearOldWatchReminderDismissal();
   watchReminderFocusedKey="";
   watchReminderLastFocus="watch-reminder-yes";
@@ -2693,6 +2699,7 @@ function applyWatchReminderBlock(){
   if(watchReminderFocusedKey!==key){
     watchReminderFocusedKey=key;
     watchReminderLastFocus="watch-reminder-yes";
+    try{pill.scrollIntoView({block:"center"});}catch(e){}
     focusWatchReminderChoice("watch-reminder-yes");
   }else if(!pill.contains(document.activeElement)){
     focusWatchReminderChoice(watchReminderLastFocus);
@@ -2700,7 +2707,7 @@ function applyWatchReminderBlock(){
 }
 function workoutHtml(){
   var w=state.workout, done=0,target=0;
-  w.exercises.forEach(function(ex){done+=ex.logged.length;target+=ex.sets;});
+  w.exercises.forEach(function(ex){if(!Array.isArray(ex.logged))ex.logged=[];done+=ex.logged.length;target+=ex.sets;});
   var h='<button class="chip" id="back">← Your week</button>'+
   '<header class="tab-hero workout-hero"><h1>'+esc(w.title)+'</h1><p class="sub">One exercise at a time. You\'ve got this.</p></header>'+
   '<section class="card workout-progress"><div class="row"><b>'+done+" of "+target+' sets</b><span class="mute small">'+(target?Math.round(done/target*100):0)+'%</span></div>'+
