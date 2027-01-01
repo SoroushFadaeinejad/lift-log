@@ -468,7 +468,7 @@ textarea{line-height:1.45}
 .plan-tab .keepawake .ka-state{background:rgba(255,255,255,.112);color:#CFCFCF}
 .plan-tab .excard>p:not(.tip):not(.small){margin:8px 0 14px;padding:14px 15px;border:1px solid rgba(255,255,255,.099);border-radius:17px;background:rgba(0,0,0,.36);color:#E8E8E8;line-height:1.5}
 /* A workout coach tip is a sentence, not a tiny uppercase card label. */
-.plan-tab .excard .tip{margin-top:10px!important;padding:13px 15px;border:1px solid rgba(182,255,0,.28);border-radius:17px;background:rgba(182,255,0,.1);color:#E8E8E8;font-size:15px;line-height:1.45;letter-spacing:0;text-transform:none}
+.plan-tab .excard .tip{margin-top:10px!important;padding:13px 15px;border:1px solid rgba(182,255,0,.28);border-radius:17px;background:rgba(182,255,0,.1);color:#E8E8E8;font-size:15px;line-height:1.45;letter-spacing:0;text-transform:none} .plan-tab .excard .tip.tip-heavy{border-color:rgba(255,59,48,.55);background:#2a0000;color:#ff6b6b}
 .plan-tab .imgs{gap:10px;margin-top:12px}
 .plan-tab .imgs img{box-shadow:0 10px 26px rgba(0,0,0,.28)}
 .plan-tab .sets li button,.x{display:grid;place-items:center;border:1px solid rgba(255,255,255,.11);border-radius:50%;background:rgba(255,255,255,.112);color:#CFCFCF;line-height:1}
@@ -752,7 +752,7 @@ HISTORY.forEach(function(w,i){
 });
 var CARDIO_HISTORY=SEED_CARDIO_HISTORY.map(function(c,i){var dt=parseDateLabel(c[0]);return{id:"seed-cardio-"+dateISOOf(dt)+"-"+slugify(c[1]),d:c[0],dateISO:dateISOOf(dt),sortAt:dt.getTime()+(SEED_CARDIO_HISTORY.length-i)*1000,type:c[1],minutes:c[2],intensity:c[3],detail:c[4],source:"seed"};});
 var BODY_WEIGHTS=[{id:"seed-body-weight-2026-12-04",d:"Dec 4, 2026",lb:190,dateISO:"2026-12-04",sortAt:new Date("2026-12-04T00:00:00").getTime(),source:"seed"}];
-var state={tab:"plan",selected:dow,restDays:[6],workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,lastOpen:false,keepW:"",keepR:"",phasePreview:false,keepAwake:false,addEx:{q:"",sets:3,reps:10,muscle:"Auto"},addExOpen:false,removeConfirmEx:-1,
+var state={tab:"plan",selected:dow,restDays:[6],restTodayISO:(function(){try{return localStorage.getItem("liftlog-rest-today-v1")||"";}catch(e){return "";}})(),workout:null,viewing:null,openEx:-1,openGroups:{},openVe:{},veConfirm:null,showForm:false,wsOpen:false,showPlates:false,lastOpen:false,keepW:"",keepR:"",phasePreview:false,keepAwake:false,addEx:{q:"",sets:3,reps:10,muscle:"Auto"},addExOpen:false,removeConfirmEx:-1,
   bodyWeight:"",aiQ:"",trainerAnswer:"",cardioType:"StairMaster",cardioMoreTypesOpen:false,cardioMoreDetailsOpen:false,cardioSec:0,cardioRunning:false,journalOpen:false,earnedOpen:false,justFinished:null,sync:"connecting"};
 /* Phase tracking. Phase 1 started Mon Nov 30, 2026 (8 weeks). The trainer
    suggests a new phase after 6 weeks; nothing changes until Soroush taps
@@ -2217,7 +2217,92 @@ function exercisePlanText(ex){
   return ex.repTargets?ex.sets+" sets · try "+ex.repTargets.join(", ")+" reps"
     :ex.sets+" sets × "+ex.reps+" reps";
 }
-function planIndex(wd){if(state.restDays.indexOf(wd)>=0)return -1;var k=0;for(var i=0;i<7;i++){if(state.restDays.indexOf(i)>=0)continue;if(i===wd)return k<6?k:-1;k++;}return -1;}
+function planIndex(wd){return wd>=0&&wd<6?wd:-1;}
+/* Schedule anchors stay on the same weekday (Soroush, Jan 1, 2027):
+   Sun chest+biceps, Mon back+triceps, Tue legs heavy, Wed shoulders,
+   Thu chest+back, Fri legs pump, Sat rest. One missed day moves to
+   the next day only, then the normal weekday schedule resumes. Two
+   or more missed days (vacation) get a catch-up suggestion starting
+   today with the easiest missed workout; the other missed workouts
+   are skipped or optional Saturday, never shifting future weekdays. */
+function planForWeekday(wd){var idx=planIndex(wd);return idx>=0?currentWeek()[idx]:null;}
+function planMuscles(plan){var out=[];if(plan)plan.groups.forEach(function(g){if(out.indexOf(g.muscle)<0)out.push(g.muscle);});return out;}
+function planTotalSets(plan){var n=0;if(plan)plan.groups.forEach(function(g){g.exercises.forEach(function(ex){n+=Number(ex.sets)||0;});});return n;}
+function missedStreakBeforeToday(){
+  if(completedForDateISO(dateISOOf(today))||inProgressWorkout())return [];
+  var hasPast=false;
+  HISTORY.forEach(function(w){if(w.status==="finished"&&histSets(w)>0&&w.dateISO&&w.dateISO<dateISOOf(today))hasPast=true;});
+  if(!hasPast)return [];
+  var missed=[];
+  for(var back=1;back<=14;back++){
+    var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()-back);
+    var iso=dateISOOf(d),wd=d.getDay();
+    if(completedForDateISO(iso))break;
+    var plan=planForWeekday(wd);
+    if(plan)missed.push({weekday:wd,dateISO:iso,plan:plan});
+  }
+  return missed.reverse();
+}
+function normalDayLine(offset){
+  var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+offset);
+  var plan=planForWeekday(d.getDay());
+  var when=offset===0?"Today":(offset===1?"Tomorrow":DAY_NAMES[d.getDay()]);
+  return when+": "+(plan?("normal "+DAY_NAMES[d.getDay()]+" "+plan.title):"Rest");
+}
+function scheduleSuggestion(){
+  if(state.restTodayISO===dateISOOf(today))return null;
+  var missed=missedStreakBeforeToday();
+  if(!missed.length)return null;
+  if(missed.length===1){
+    var one=missed[0];
+    return {kind:"one",missed:missed,plan:one.plan,planWeekday:one.weekday,
+      lines:["Missed "+DAY_NAMES[one.weekday]+". Today: "+DAY_NAMES[one.weekday]+" "+one.plan.title+".",
+        normalDayLine(1)+".",normalDayLine(2)+"."]};
+  }
+  var byWeekday={},unique=[];
+  missed.forEach(function(item){
+    if(byWeekday[item.weekday])byWeekday[item.weekday].dateISO=item.dateISO;
+    else{var copy={weekday:item.weekday,dateISO:item.dateISO,plan:item.plan};byWeekday[item.weekday]=copy;unique.push(copy);}
+  });
+  var tomorrowPlan=planForWeekday((dow+1)%7),tomorrowMuscles=planMuscles(tomorrowPlan);
+  function score(item){
+    var overlap=planMuscles(item.plan).filter(function(m){return tomorrowMuscles.indexOf(m)>=0;}).length;
+    var heavy=item.weekday===2?30:(item.weekday===5?15:0);
+    return planTotalSets(item.plan)+overlap*20+heavy;
+  }
+  var chosen=unique.slice().sort(function(a,b){return score(a)-score(b)||b.dateISO.localeCompare(a.dateISO);})[0];
+  var remaining=unique.filter(function(item){return item.weekday!==chosen.weekday;})
+    .sort(function(a,b){return score(a)-score(b);});
+  var lines=["Back after "+missed.length+" missed days. Today: easiest missed — "+DAY_NAMES[chosen.weekday]+" "+chosen.plan.title+".",
+    normalDayLine(1)+"."];
+  if(remaining.length){
+    var names=remaining.map(function(item){return DAY_NAMES[item.weekday]+" "+item.plan.title;}).join(", ");
+    var saturdayOffset=(6-dow+7)%7;
+    var sundayMuscles=planMuscles(planForWeekday(0));
+    var optional=remaining[0];
+    var optionalOverlap=planMuscles(optional.plan).filter(function(m){return sundayMuscles.indexOf(m)>=0;}).length;
+    if(saturdayOffset>1&&saturdayOffset<=3&&!optionalOverlap&&optional.weekday!==2){
+      var skipNames=remaining.filter(function(item){return item.weekday!==optional.weekday;})
+        .map(function(item){return DAY_NAMES[item.weekday]+" "+item.plan.title;}).join(", ");
+      lines.push("Saturday optional: "+DAY_NAMES[optional.weekday]+" "+optional.plan.title+" if you feel good."+(skipNames?(" Skip the rest: "+skipNames+"."):""));
+    }
+    else
+      lines.push("Skip the other missed: "+names+". Keep your normal weekday schedule.");
+  }
+  lines.push("Your normal weekday workouts stay on the same days.");
+  return {kind:"catchup",missed:missed,plan:chosen.plan,planWeekday:chosen.weekday,lines:lines};
+}
+function displayedPlanForSelected(weekday){
+  if(typeof weekday!=="number")weekday=state.selected;
+  if(weekday!==dow)return planForWeekday(weekday);
+  if(state.restTodayISO===dateISOOf(today))return null;
+  var done=completedForDateISO(dateISOOf(today));
+  if(done)return planForWorkout(done)||planForWeekday(dow);
+  var prog=inProgressWorkout();
+  if(prog&&prog.dateISO===dateISOOf(today))return planForWorkout(prog)||planForWeekday(dow);
+  var suggestion=scheduleSuggestion();
+  return suggestion?suggestion.plan:planForWeekday(dow);
+}
 function phaseStartDate(){var d=parseDateLabel(phaseState.startISO||"2026-11-30");if(isNaN(d.getTime()))d=new Date("2026-11-30T12:00:00");d.setHours(12,0,0,0);return d;}
 function phaseDaysElapsed(){var now=new Date(today.getFullYear(),today.getMonth(),today.getDate(),12).getTime();return Math.max(0,Math.floor((now-phaseStartDate().getTime())/864e5));}
 function phaseWeeksElapsed(){return Math.floor(phaseDaysElapsed()/7);}
@@ -2396,7 +2481,7 @@ function doneMessageHtml(plan,doneRec){
   return '<p class="done-note">'+esc(msg)+'</p>'+(enc||"");
 }
 function planHtml(){
-  var idx=planIndex(state.selected), plan=idx>=0?currentWeek()[idx]:null;
+  var plan=displayedPlanForSelected();
   var doneSel=completedForDateISO(dayDateISO(state.selected))||makeupForWeekday(state.selected);
   var h='<header class="tab-hero"><h1>Your week</h1>'+noticeHtml()+"</header>";
   var prog=inProgressWorkout();
@@ -2408,20 +2493,29 @@ function planHtml(){
     '<p class="mute small" style="margin:4px 0 0">'+done+(target?" of "+target:"")+' sets · your sets are saved</p>'+
     (saveBlocked()?blockedSaveHtml():'<button class="btn resume-btn" id="resume">Resume</button>')+'</section>';
   }
+  var todaySuggestion=scheduleSuggestion();
   h+='<div class="strip" role="group" aria-label="Choose a day">';
   for(var i=0;i<7;i++){
     var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()+(i-dow));
     var pi=planIndex(i);
     var doneW=completedForDateISO(dateISOOf(d))||makeupForWeekday(i);
-    h+='<button class="dbtn'+(i===dow?" today":"")+(i===state.selected?" sel":"")+(doneW?" done":"")+'" data-day="'+i+'" aria-label="'+DAY_NAMES[i]+'"><span>'+DAY_SHORT[i]+"</span><b>"+d.getDate()+"</b><i>"+(doneW?"✓":(pi>=0?"lift":"rest"))+"</i></button>";
+    h+='<button class="dbtn'+(i===dow?" today":"")+(i===state.selected?" sel":"")+(doneW?" done":"")+'" data-day="'+i+'" aria-label="'+DAY_NAMES[i]+'"><span>'+DAY_SHORT[i]+"</span><b>"+d.getDate()+"</b><i>"+(doneW?"✓":((pi>=0||(i===dow&&todaySuggestion))?"lift":"rest"))+"</i></button>";
   }
   h+="</div>";
   var selName=state.selected===dow?"Today":DAY_NAMES[state.selected];
+  if(state.selected===dow){
+    var suggestion=plan?todaySuggestion:null;
+    if(suggestion)h+='<section class="card"><p class="tip">Best schedule</p><p>'+suggestion.lines.map(esc).join("<br>")+"</p></section>";
+    else if(state.restTodayISO===dateISOOf(today)&&planForWeekday(dow)){
+      var missedPlan=planForWeekday(dow);
+      h+='<section class="card"><p class="tip">Best schedule</p><p>Rest today.<br>Tomorrow: '+esc(DAY_NAMES[dow]+" "+missedPlan.title)+".<br>"+esc(normalDayLine(2))+".</p></section>";
+    }
+  }
   if(!plan){
     h+='<section class="card coach"><p class="tip">'+selName+"</p><p class='say'>Rest day</p>"+
     '<p class="mute">Recovery is part of the plan. You earned it.</p>'+
     (doneSel?doneMessageHtml(null,doneSel)+'<button class="btn ghost wide" id="view-edit">✓ View / edit</button>':"")+
-    '<button class="btn wide" id="undo-rest">Undo rest day</button></section>';
+    (state.selected===dow&&state.restTodayISO===dateISOOf(today)?'<button class="btn wide" id="undo-rest">Undo rest day</button>':"")+'</section>';
   }else{
     h+='<section class="card coach"><p class="tip">'+selName+"</p><p class='say'>"+esc(plan.title)+"</p>"+
     '<p class="mute">'+esc(plan.note)+"</p>";
@@ -2430,7 +2524,7 @@ function planHtml(){
       '<button class="btn ghost wide" id="view-edit">✓ View / edit</button></section>';
     }else{
       h+=(saveBlocked()?blockedSaveHtml():'<button class="btn wide" id="start">Start workout</button>'+
-      '<button class="btn ghost wide" id="make-rest">Make it a rest day</button>')+'</section>';
+      (state.selected===dow?'<button class="btn ghost wide" id="make-rest">Make it a rest day</button>':""))+'</section>';
     }
     plan.groups.forEach(function(g,gi){
       var gkey=state.selected+":"+gi, gopen=!!state.openGroups[gkey];
@@ -2674,11 +2768,12 @@ function workoutHtml(){
       if(prev){
         var pd=parseDateLabel(prev.date);
         lastHtml+='<p class="small mute" style="margin:12px 0 0">Last time, '+esc(MONTH_SHORT[pd.getMonth()]+" "+pd.getDate())+" ("+esc(daysAgoLabel(prev.date))+"): "+esc(disp.map(function(s){return gymSetText(s,eq);}).join(", "))+"</p>";
-        lastHtml+='<p class="tip" style="margin-top:6px">'+esc(lastSessionTip(ex,{sets:disp},eq))+"</p>";
+        var tipText=lastSessionTip(ex,{sets:disp},eq);var tipHeavy=/go lighter|next set lighter|next time lighter/.test(tipText);lastHtml+='<p class="tip'+(tipHeavy?' tip-heavy':'')+'" style="margin-top:6px">'+esc(tipText)+"</p>";
         if(suggestionApplied&&!followsTop&&suggestion.weight!==suggestion.working)lastHtml+='<p class="small mute" style="margin:4px 0 0">'+(suggestion.weight>suggestion.working?"You earned it: ":"Trainer suggestion: ")+esc(gymWeightText(suggestion.working,eq))+" to "+esc(gymWeightText(suggestion.weight,eq))+(suggestion.weight>suggestion.working?", filled in":"")+'. You can change it.</p>';
       }
-      var doneCount=ex.logged.length,planSets=Number(ex.sets)||0,setsLeft=Math.max(0,planSets-doneCount);
-      var nextLabel=doneCount<planSets?"Next: Set "+(doneCount+1):(doneCount===planSets?"All done":"Extra set "+(doneCount+1));
+      var doneCount=ex.logged.length,planSets=Number(ex.sets)||0,setsLeftAfter=Math.max(0,planSets-doneCount-1);
+      var nextLabel=doneCount<planSets?"Set "+(doneCount+1)+" of "+planSets:(doneCount===planSets?"All done":"Extra set "+(doneCount+1));
+      var setsLeftLabel=doneCount<planSets?(setsLeftAfter===0?"Last set":setsLeftAfter+" left after this"):"0 left after this";
       /* Reps he changed to stay: typed reps survive a re-render, and
          after logging, the next set uses the reps just logged (6 -> 8
          stays 8), not the planned reps again. Plan text is unchanged. */
@@ -2687,7 +2782,7 @@ function workoutHtml(){
       /* Drop last set is to failure: reps box starts empty so he
          enters what he actually did; typed reps still survive. */
       var repsPrefill=state.keepR!==""?state.keepR:(dropFinalSet?"":(ex.repTargets&&doneCount<ex.repTargets.length?ex.repTargets[doneCount]:(last&&Number(last.r)>0?last.r:ex.reps)));
-      h+='<div class="ex-next"><b>'+esc(nextLabel)+'</b><span>'+setsLeft+' left</span></div>';
+      h+='<div class="ex-next"><b>'+esc(nextLabel)+'</b><span>'+esc(setsLeftLabel)+'</span></div>';
       h+='<div class="log weight-log">'+
       '<label>'+esc(gymInputLabel(eq))+'<input aria-label="Weight" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" data-rendered="'+esc(prefill)+'" data-canonical="'+esc(canonicalPrefill)+'" placeholder="0" /></label>'+
       '<label>Reps<input aria-label="Reps" id="in-r" inputmode="numeric" type="number" min="0" step="1" value="'+esc(repsPrefill)+'" /></label>'+
@@ -3830,12 +3925,18 @@ function weekDayStatus(){
       /* A workout finished on the rest day (Saturday makeup) is
          done, not rest. */
       if(done)out.push({day:DAY_SHORT[i],label:label,title:done.t,status:"done",sets:histSets(done)});
+      else if(i===dow&&scheduleSuggestion())out.push({day:DAY_SHORT[i],label:label,title:scheduleSuggestion().plan.title,status:"today",sets:0});
       else out.push({day:DAY_SHORT[i],label:label,title:"Rest day",status:"rest",sets:0});
       continue;
     }
     var plan=week[pi];
     var st=done?"done":(i<dow?(makeupForWeekday(i)?"madeup":"skipped"):(i===dow?"today":"upcoming"));
-    out.push({day:DAY_SHORT[i],label:label,title:plan?plan.title:"Workout",status:st,sets:done?histSets(done):0});
+    var title=plan?plan.title:"Workout";
+    if(i===dow&&!done){
+      if(state.restTodayISO===dateISOOf(today)){title="Rest day";st="rest";}
+      else{var suggestion=scheduleSuggestion();if(suggestion)title=suggestion.plan.title;}
+    }
+    out.push({day:DAY_SHORT[i],label:label,title:title,status:st,sets:done?histSets(done):0});
   }
   return out;
 }
@@ -3855,9 +3956,9 @@ function doneList(done){
   return done.map(function(d){return d.day+" "+d.title+" ("+d.sets+" sets)";}).join(", ");
 }
 function makeupPlan(){
-  var sat=weekDayStatus()[6];
-  if(sat&&sat.status==="rest")return "Do it Saturday — that is your rest day, and you have the time.";
-  return "Add its main lift to your next matching day. Do not let one missed day turn into two.";
+  var suggestion=scheduleSuggestion();
+  if(suggestion)return suggestion.lines.join(" ");
+  return "Keep your normal weekday schedule. Add its main lift to your next matching day, or use Saturday only if you feel good.";
 }
 function todayLine(w){
   var td=w.td;
@@ -3871,6 +3972,7 @@ function nextLine(w){
 /* Rest mode: when Soroush is done for the day, the trainer stops pushing
    the workout and switches to rest for tomorrow + recovery tips. */
 function tomorrowLine(w){
+  if(state.restTodayISO===dateISOOf(today)&&planForWeekday(dow))return "Rest now — tomorrow is "+DAY_SHORT[dow]+" "+planForWeekday(dow).title+".";
   var i=(dow+1)%7,pi=planIndex(i),plan=pi>=0?currentWeek()[pi]:null;
   if(plan)return "Rest now — tomorrow is "+DAY_SHORT[i]+" "+plan.title+".";
   return "Rest now — tomorrow is your rest day. Enjoy it.";
@@ -4801,7 +4903,7 @@ function bind(){
   var start=document.getElementById("start");
   if(start)start.onclick=function(){
     if(saveBlocked()){toast("Wrong copy of Lift Log — open your Home Screen icon.");render();return;}
-    var plan=currentWeek()[planIndex(state.selected)], exs=[];
+    var plan=displayedPlanForSelected(), exs=[];if(!plan){toast("Rest day today");render();return;}
     var now=new Date(),iso=dateISOOf(now),prior=null;
     plan.groups.forEach(function(g){g.exercises.forEach(function(planEx){
       var ex=learnedExercise(planEx,iso);
@@ -4822,9 +4924,9 @@ function bind(){
   var rw=document.getElementById("resume");
   if(rw)rw.onclick=function(){if(saveBlocked()){toast("Wrong copy of Lift Log — open your Home Screen icon.");render();return;}var w=inProgressWorkout();if(w)resumeWorkout(w);};
   var mr=document.getElementById("make-rest");
-  if(mr)mr.onclick=function(){if(state.restDays.indexOf(state.selected)<0)state.restDays.push(state.selected);toast("Rest day set");render();};
+  if(mr)mr.onclick=function(){state.restTodayISO=dateISOOf(today);try{localStorage.setItem("liftlog-rest-today-v1",state.restTodayISO);}catch(e){}toast("Rest today — tomorrow is this workout");render();};
   var ur=document.getElementById("undo-rest");
-  if(ur)ur.onclick=function(){state.restDays=state.restDays.filter(function(d){return d!==state.selected;});toast("Back to training");render();};
+  if(ur)ur.onclick=function(){state.restTodayISO="";try{localStorage.removeItem("liftlog-rest-today-v1");}catch(e){}toast("Back to training");render();};
   var back=document.getElementById("back");
   if(back)back.onclick=function(){clearKeepAwake();state.workout=null;render();};
   var ka=document.getElementById("keep-awake");
@@ -6026,7 +6128,7 @@ function loContext(){
     }else if(done){
       ctx.kind="finished";ctx.title=done.t;ctx.finishedSets=histSets(done);
     }else{
-      var idx=planIndex(dow),plan=idx>=0?currentWeek()[idx]:null;
+      var plan=displayedPlanForSelected(dow);
       if(plan){
         ctx.kind="not-started";ctx.title=plan.title;ctx.exercises=loPlanExercises(plan);ctx.index=ctx.exercises.length?0:-1;
       }
@@ -6165,6 +6267,7 @@ function loProgressText(ex){
   return ex.name+": "+loWeightLine(ex)+" Best comparable: "+pr+" on "+best.dateISO+".";
 }
 function loNextWorkoutText(){
+  if(state.restTodayISO===dateISOOf(today)&&planForWeekday(dow))return "Tomorrow "+DAY_NAMES[dow]+" "+planForWeekday(dow).title;
   for(var i=1;i<=7;i++){
     var d=(dow+i)%7,idx=planIndex(d);
     if(idx>=0&&currentWeek()[idx])return DAY_NAMES[d]+" "+currentWeek()[idx].title;
