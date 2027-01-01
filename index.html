@@ -3404,8 +3404,9 @@ function updatePlates(){
    working weight, next suggestion is +5 lb, whatever the feeling
    tap was. Feeling alone never earns +5 without the 12s, and no
    streak of OK sessions earns it either. After +5, reps may drop
-   toward 8 and build back to 12. The feeling tap now only matters
-   for the super-heavy drop below.
+   toward 8 and build back to 12. Feeling never earns an increase;
+   Jan 1, 2027 Heavy at 8 reps or less lowers the next suggestion
+   instead of telling him to build that weight to 12.
    Successful = the first planned sets all reach the planned reps, so
    an extra set after the plan cannot spoil or inflate it. */
 function validFeeling(f){return f==="easy"||f==="ok"||f==="heavy"?f:"";}
@@ -3443,6 +3444,23 @@ function dropLastSetCanonical(base,eq){
   if(dropped<=0)dropped=step;
   return inputToCanonical(dropped,eq);
 }
+/* Jan 1, 2027 Heavy at low reps (Soroush, 45 lb each side x8:
+   "Too heavy... rep 8 but bottom says 12", "45 is a lot with bar"):
+   Heavy plus 8 reps or less is too much weight, not a build-to-12
+   plan. Next suggestion drops about 20% on the number he takes at
+   the gym, rounded to a gym step: 45 each side -> 35 each side,
+   100 -> 80, 50 -> 40, 30 -> 25, 20 -> 15. Aim clean 10 reps. */
+function heavyDropCanonical(base,eq){
+  base=Number(base)||0;
+  if(!(base>0))return base;
+  var input=eq?canonicalToGymInput(base,eq):base;
+  if(!(input>5))return base;
+  var step=input>=30?5:2.5;
+  var dropped=Math.round(input*0.8/step)*step;
+  if(dropped>=input)dropped=input-step;
+  if(dropped<=0)dropped=step;
+  return eq?inputToCanonical(dropped,eq):roundLb(dropped);
+}
 function weightReasonHtml(ex,eq,from,to){
   var wc=validWeightChange(ex&&ex.weightChange);
   var f=from!==undefined?Number(from):(wc?wc.from:0);
@@ -3462,9 +3480,9 @@ function weightReasonHtml(ex,eq,from,to){
    planned sets must not drag the working weight down (30,30,30
    plus 25,25,25 finishers is still a 30 session, not 25), and a
    session is judged against ITS OWN day's plan, not today's
-   different plan (Hammer Curl Sun 3x10 vs Wed 3x12). The only
-   lighter suggestion is super heavy: Heavy tap plus reps badly
-   missed (more than 2 under plan) or planned sets not finished. */
+   different plan (Hammer Curl Sun 3x10 vs Wed 3x12). Lighter only
+   for Heavy: 8 reps or less, reps badly missed (more than 2 under
+   plan), or planned sets not finished. */
 function sessionPlanSets(session,plan){
   return Number(session&&session.planSets)||Number(plan&&plan.sets)||0;
 }
@@ -3530,7 +3548,7 @@ function allTwelveAtWorking(sets,plan,session){
   return sets.slice(0,n).every(function(x){
     return (Number(x[0])||0)>=working&&(Number(x[1])||0)>=12;});
 }
-function nextWeightFromSessions(sessions,plan){
+function nextWeightFromSessions(sessions,plan,eq){
   if(!sessions||!sessions.length)return null;
   var last=sessions[sessions.length-1],w=workingWeight(last.sets,plan,last);
   var lastW=w,ok=sessionSuccessful(last.sets,plan,last),f=validFeeling(last.feeling);
@@ -3542,31 +3560,45 @@ function nextWeightFromSessions(sessions,plan){
      an earned +5 must not re-suggest an unavailable weight. Too
      light is the one case that can still earn +5 with 12s. */
   var wc=validWeightChange(last.weightChange);
-  if(wc&&wc.reason!=="light")
-    return {weight:lastW,working:lastW,reason:"weight-"+wc.reason,feeling:f,success:ok,weightChange:wc};
-  if(wc&&wc.reason==="light"&&!allTwelveAtWorking(last.sets,plan,last))
-    return {weight:lastW,working:lastW,reason:"weight-light",feeling:f,success:ok,weightChange:wc};
-  /* Reps only: 12 on every planned set earns +5 next session of
-     this exercise, Heavy tap or not. No feeling, streak, or plan-rep
+  /* Reps only for increases: 12 on every planned set earns +5 next
+     session of this exercise, Heavy tap or not (an unavailable or
+     too-heavy changed weight stays put instead of re-suggesting the
+     weight he could not use). No feeling, streak, or plan-rep
      success without the 12s earns it. */
-  if(allTwelveAtWorking(last.sets,plan,last))
+  if(allTwelveAtWorking(last.sets,plan,last)){
+    if(wc&&wc.reason!=="light")
+      return {weight:lastW,working:lastW,reason:"weight-"+wc.reason,feeling:f,success:ok,weightChange:wc};
     return {weight:lastW+5,working:lastW,reason:"reps12",feeling:f,success:ok,earned:true};
-  /* The only lighter suggestion: super heavy. Heavy tap plus reps
-     badly missed (more than 2 under that day's plan) or planned
-     sets not finished. Heavy with close reps stays at the weight. */
+  }
+  /* Jan 1, 2027: Heavy at 8 reps or less means the weight is too
+     much (45 each side x8 with the bar), even when 8 met the plan.
+     Do not say build it to 12: next time goes lighter, about 20%
+     on the gym number (45 each side -> 35), aim clean 10 reps.
+     Same drop when Heavy badly missed reps or sets were not
+     finished. Heavy at 9-11 reps stays, aim one more clean rep.
+     This beats the weight-change stay and the best-recent floor,
+     so neither pushes him back to the too-heavy weight. */
   if(f==="heavy"){
     var planned=plannedSetsOf(last.sets,plan,last);
+    var atWorking=planned.filter(function(y){return (Number(y[0])||0)===lastW;});
+    var minReps=atWorking.length?Math.min.apply(null,atWorking.map(function(y){return Number(y[1])||0;})):0;
     var finishedAll=planned.length>=sessionPlanSets(last,plan)&&planned.length>0;
     var nearReps=planned.every(function(y){return (Number(y[1])||0)>=sessionPlanReps(last,plan)-2;});
+    if(minReps<=8)
+      return {weight:heavyDropCanonical(lastW,eq),working:lastW,reason:"heavy-low",feeling:f,success:ok,minReps:minReps};
     if(!(ok||(finishedAll&&nearReps)))
-      return {weight:Math.max(5,lastW-5),working:lastW,reason:"heavy-missed",feeling:f,success:ok};
+      return {weight:heavyDropCanonical(lastW,eq),working:lastW,reason:"heavy-missed",feeling:f,success:ok,minReps:minReps};
   }
+  if(wc&&wc.reason!=="light")
+    return {weight:lastW,working:lastW,reason:"weight-"+wc.reason,feeling:f,success:ok,weightChange:wc};
+  if(wc&&wc.reason==="light")
+    return {weight:lastW,working:lastW,reason:"weight-light",feeling:f,success:ok,weightChange:wc};
   /* Dec 20, 2026: one lighter logged session must not erase real
      strength. Bench was logged 110 one Sunday but he does 135
      (45 each side) for 10. Use the best working weight from the
      last 35 days as the floor. This rescue back to known strength
      is not an earned increase, and feeling taps do not gate it
-     (Dec 23 reps-only rule); the super-heavy drop above already
+     (Dec 23 reps-only rule); the Heavy drop above already
      returned before this floor can raise anything.
      Dec 22, 2026: the floor only rescues ONE lighter session.
      Hip Thrust hit 210 on Dec 8, then 160/180/180 — that older
@@ -3626,14 +3658,14 @@ function heavierTopPlan(sessions,plan,eq){
 }
 function nextWeightFor(name,plan){
   plan=plan&&Number(plan.sets)?plan:(planExFor(canonName(name))||plan);
-  var sessions=exerciseSessions(name),rec=nextWeightFromSessions(sessions,plan);
+  var sessions=exerciseSessions(name),rec=nextWeightFromSessions(sessions,plan,gymEquip(equipFor(name)));
   /* An earned reps12 +5 is the whole suggestion: every set at the
      new weight, reps build back from 8. No top-set plan on top. */
-  if(rec&&rec.reason!=="reps12"&&!isDropLastSetNote(plan&&plan.note)&&!(sessions.length&&validWeightChange(sessions[sessions.length-1].weightChange))){var tp=heavierTopPlan(sessions,plan,equipFor(name));if(tp)rec.topPlan=tp;}
+  if(rec&&rec.reason!=="reps12"&&rec.reason!=="heavy-low"&&rec.reason!=="heavy-missed"&&!isDropLastSetNote(plan&&plan.note)&&!(sessions.length&&validWeightChange(sessions[sessions.length-1].weightChange))){var tp=heavierTopPlan(sessions,plan,equipFor(name));if(tp)rec.topPlan=tp;}
   return rec;
 }
 function progressionRuleText(){
-  return "Reps decide, not the feeling tap. Target 8 to 12 reps: when every set reaches 12 at a weight, next time goes up 5 lb and reps build back from 8. Until then, keep the weight you changed to. Only super heavy with badly missed reps goes a little lighter.";
+  return "Reps decide increases, not the feeling tap. Target 8 to 12 reps: when every set reaches 12 at a weight, next time goes up 5 lb and reps build back from 8. Heavy at 8 reps or less goes lighter next time, aim clean 10 reps, not 12 at a too-heavy weight.";
 }
 function feelingHtml(ex){
   if(!ex||!ex.logged||!ex.logged.length)return "";
@@ -3684,6 +3716,18 @@ function daysAgoLabel(label){
 }
 function lastSessionTip(ex,last,eq){
   eq=eq||equipFor(ex.name);
+  /* Today already Heavy at 8 or less: the next set goes lighter,
+     the tip must not keep pushing the old weight to 12. */
+  if(validFeeling(ex.feeling)==="heavy"&&ex.logged&&ex.logged.length){
+    var curW=Number(ex.logged[ex.logged.length-1].w)||0;
+    var curMin=Math.min.apply(null,ex.logged.filter(function(x){return (Number(x.w)||0)===curW;}).map(function(x){return Number(x.r)||0;}));
+    if(curW>0&&curMin<=8){
+      var lighter=heavyDropCanonical(curW,eq);
+      return ex.logged.length<Number(ex.sets)
+        ? "Heavy at "+curMin+" reps — next set lighter: "+gymWeightText(lighter,eq)+". Aim clean 10 reps, not 12."
+        : "Heavy at "+curMin+" reps — next time lighter: "+gymWeightText(lighter,eq)+". Aim clean 10 reps, not 12.";
+    }
+  }
   if(ex.repTargets)return "Stay bodyweight. Try "+ex.repTargets.join(", ")+" reps.";
   var rec=nextWeightFor(ex.name,ex);
   if(!rec||!rec.working){
@@ -3691,8 +3735,9 @@ function lastSessionTip(ex,last,eq){
   }
   if(rec.topPlan)return "Main sets "+gymWeightText(rec.topPlan.main,eq)+". Last set "+gymWeightText(rec.topPlan.top,eq)+" if form is good.";
   if(rec.reason==="reps12")return "You earned it — 12 reps on every set at "+gymWeightText(rec.working,eq)+". Try "+gymWeightText(rec.weight,eq)+", build from 8 reps back to 12.";
-  if(rec.reason==="heavy-missed")return "Super heavy last time and reps were badly missed — go a little lighter: "+gymWeightText(rec.working,eq)+" to "+gymWeightText(rec.weight,eq)+".";
-  if(rec.reason==="heavy")return "Stay at "+gymWeightText(rec.weight,eq)+" and build every set to 12 reps.";
+  if(rec.reason==="heavy-low")return "Heavy at "+(rec.minReps||8)+" reps last time — go lighter: "+gymWeightText(rec.working,eq)+" to "+gymWeightText(rec.weight,eq)+". Aim clean 10 reps, not 12.";
+  if(rec.reason==="heavy-missed")return "Heavy last time and reps were badly missed — go lighter: "+gymWeightText(rec.working,eq)+" to "+gymWeightText(rec.weight,eq)+". Aim clean 10 reps.";
+  if(rec.reason==="heavy")return "Heavy last time — stay at "+gymWeightText(rec.weight,eq)+". Aim one more clean rep, not 12 yet.";
   return "Keep your weight: "+gymWeightText(rec.weight,eq)+". Build every set to 12 reps to earn +5.";
 }
 function latestText(){
@@ -4493,7 +4538,7 @@ function feedbackData(w){
     });
     sessions.push({dateISO:w.dateISO||"",planSets:Number(ex.sets)||0,planReps:Number(ex.reps)||0,
       sets:cur,feeling:validFeeling(ex.feeling),weightChange:validWeightChange(ex.weightChange)});
-    var rec=nextWeightFromSessions(sessions,ex);
+    var rec=nextWeightFromSessions(sessions,ex,gymEquip(eq));
     return {ex:ex,i:i,eq:eq,cur:cur,last:last,top:top,lastTop:last?fbTopSet(last):null,
       priorTop:priorTop,rec:rec,earned:!!(rec&&rec.weight>rec.working)};
   });
@@ -5123,7 +5168,25 @@ function bind(){
       if(!ex||!ex.logged.length)return;
       var kept=currentCanonicalWeight();if(kept!=="")state.keepW=String(kept);
       var f=b.getAttribute("data-feel");
-      ex.feeling=validFeeling(ex.feeling)===f?"":f;
+      var turningOn=validFeeling(ex.feeling)!==f;
+      ex.feeling=turningOn?f:"";
+      /* Jan 1, 2027: Heavy after an 8-rep (or less) set prefills
+         the next set lighter (45 each side -> 35), instead of
+         making him fight the same too-heavy weight. Only when the
+         box still shows the logged weight, so a weight he typed
+         himself always wins. Tapping Heavy off restores it. */
+      var lastSet=ex.logged[ex.logged.length-1],lastW=Number(lastSet&&lastSet.w)||0;
+      if(lastW>0&&ex.logged.length<Number(ex.sets)){
+        var eq2=gymEquip(equipFor(ex.name)),lighterW=heavyDropCanonical(lastW,eq2);
+        var minR=Math.min.apply(null,ex.logged.filter(function(x){return (Number(x.w)||0)===lastW;}).map(function(x){return Number(x.r)||0;}));
+        if(turningOn&&f==="heavy"&&minR<=8&&Number(kept)===lastW&&lighterW<lastW){
+          state.keepW=String(lighterW);
+          ex.weightChange={reason:"heavy",from:lastW,to:lighterW};
+        }else if(!turningOn&&f==="heavy"&&Number(state.keepW)===lighterW){
+          state.keepW=String(lastW);
+          if(ex.weightChange&&ex.weightChange.reason==="heavy"&&Number(ex.weightChange.from)===lastW&&Number(ex.weightChange.to)===lighterW)ex.weightChange=null;
+        }
+      }
       render();writeLocal();
       queueWorkoutSave("in-progress").catch(function(err){
         state.sync=localAvailable?"local":"error";console.error("Lift Log feeling save failed",err);
@@ -6058,6 +6121,7 @@ function loWeightLine(ex){
   if(ex.logged.length){
     var last=ex.logged[ex.logged.length-1];
     if(ex.logged.length>=ex.sets)return ex.name+" is done: "+loLoggedText(ex,eq)+".";
+    if(Number(last.w)>0&&validFeeling(ex.feeling)==="heavy"&&(Number(last.r)||0)<=8)return "Today: "+loLoggedText(ex,eq)+". Heavy at "+last.r+" reps, so set "+(ex.logged.length+1)+" goes lighter: "+weightText(heavyDropCanonical(Number(last.w),gymEquip(eq)),eq)+". Aim clean 10 reps, not 12.";
     if(Number(last.w)>0)return "Today: "+loLoggedText(ex,eq)+". Stay at "+weightText(last.w,eq)+" for set "+(ex.logged.length+1)+". Target "+ex.reps+" controlled reps.";
     return "Today: "+loLoggedText(ex,eq)+". Stay bodyweight for set "+(ex.logged.length+1)+". Target "+ex.reps+" controlled reps.";
   }
@@ -6071,6 +6135,8 @@ function loWeightLine(ex){
   }
   if(rec.earned)return line+" You earned it — 12 reps on every set. Try "+weightText(rec.weight,eq)+" ("+incrementText(eq)+"). Reps may drop to 8, build back to 12.";
   if(rec.reset)return line+" Same working weight and no rep gain over "+tr.span+" days. Stay at "+weightText(rec.weight,eq)+", rebuild clean reps, then climb again.";
+  if(rec.reason==="heavy-low"||rec.reason==="heavy-missed")return line+" Heavy at low reps last time, so go lighter: "+weightText(rec.weight,eq)+". Aim clean 10 reps, not 12.";
+  if(rec.reason==="heavy")return line+" Heavy last time. Stay at "+weightText(rec.weight,eq)+", aim one more clean rep, not 12 yet.";
   if(tr.kind==="rep-drop")return line+" No increase after a rep drop. Stay at "+weightText(rec.weight,eq)+" and beat last time's total reps first.";
   return line+" Stay at "+weightText(rec.weight,eq)+". "+progressionRuleText();
 }
@@ -6081,7 +6147,9 @@ function loWhyText(ex){
   if(rec.today)return ex.name+": you already logged "+loLoggedText(ex,eq)+" today. I keep the same load so the sets stay comparable; change it only if form breaks down.";
   var tr=rec.trend;
   var why=rec.earned?"you reached 12 reps on every set, so reps earned a small step up (feeling tap does not decide)":
-    rec.reason==="heavy-missed"?"it was super heavy with badly missed reps, so a little lighter rebuilds clean reps":
+    rec.reason==="heavy-low"?"it was Heavy at 8 reps or less, so that weight is too much and lighter rebuilds clean reps toward 10, not 12":
+    rec.reason==="heavy-missed"?"it was Heavy with badly missed reps, so lighter rebuilds clean reps":
+    rec.reason==="heavy"?"it was Heavy, so stay and aim one more clean rep before chasing 12":
     rec.reset?"3 comparable sessions over "+tr.span+" days show the same working weight and no rep gain, so stay at the weight and rebuild clean reps before climbing":
     tr.kind==="rep-drop"?"reps dropped last time, and adding weight on a drop usually makes form worse":
     tr.kind==="insufficient"?"there is only 1 comparable session, so I will not invent a trend":
@@ -6369,8 +6437,7 @@ function loTooHeavyText(ex){
   if(!ex)return "Reduce the load 5–10% and keep clean reps. Sharp pain means stop.";
   var eq=equipFor(ex.name),rec=loRecommendation(ex);
   if(!rec||!rec.weight)return ex.name+": make the setup easier or cut the set when form breaks down. Clean reps only. Sharp pain means stop.";
-  var lighter=Math.max(5,Math.round((rec.weight*0.92)/5)*5);
-  if(lighter>=rec.weight)lighter=Math.max(5,rec.weight-5);
+  var lighter=heavyDropCanonical(rec.weight,gymEquip(eq));
   return ex.name+": drop to "+weightText(lighter,eq)+" for the next set, take the full "+fmtT(restFor(ex))+" rest, and keep controlled reps. If form still breaks down, end the exercise. Sharp pain means stop.";
 }
 function loTooEasyText(ex){
@@ -6385,8 +6452,8 @@ function loNextWeekText(ex,ctx){
   if(ex.logged&&ex.logged.length>=ex.sets){
     var sessions=exerciseSessions(ex.name);
     sessions.push({dateISO:dateISOOf(today),planSets:Number(ex.sets)||0,planReps:Number(ex.reps)||0,sets:ex.logged.map(function(s){return [Number(s.w)||0,Number(s.r)||0];}),feeling:validFeeling(ex.feeling),weightChange:validWeightChange(ex.weightChange)});
-    var rec=nextWeightFromSessions(sessions,ex);
-    if(rec&&rec.working)return ex.name+" next time: "+(rec.weight>rec.working?"you earned it — try ":"")+weightText(rec.weight,eq)+". "+(rec.weight>rec.working?"Small step, clean reps.":"Keep the weight you changed to.");
+    var rec=nextWeightFromSessions(sessions,ex,gymEquip(eq));
+    if(rec&&rec.working)return ex.name+" next time: "+(rec.weight>rec.working?"you earned it — try ":"")+weightText(rec.weight,eq)+". "+(rec.weight>rec.working?"Small step, clean reps.":(rec.reason==="heavy-low"||rec.reason==="heavy-missed"?"Heavy at low reps, so lighter. Aim clean 10 reps, not 12.":"Keep the weight you changed to."));
   }
   return ex.name+" next time: "+loWeightLine(ex);
 }
