@@ -68,6 +68,8 @@ h3{font:700 21px "Barlow Condensed",sans-serif;margin:22px 0 10px;color:var(--mu
 .coach::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:var(--grad)}
 .say{font:700 27px/1.2 "Barlow Condensed","Arial Narrow",sans-serif;margin-top:4px}
 .tip{color:var(--acc);font-weight:700;font-size:15px;margin:0}
+.each-side{color:var(--acc);font-weight:800;font-size:16px;margin:8px 2px 0}
+.each-side:empty{display:none}
 .done-note{font-size:17px;line-height:1.45;margin:10px 0 0}
 .done-enc{font-size:17px;line-height:1.45;margin:8px 0 0;font-weight:700;color:var(--acc)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
@@ -2821,6 +2823,9 @@ function workoutHtml(){
       '<label>'+esc(gymInputLabel(eq))+'<input aria-label="Weight" id="in-w" inputmode="decimal" type="number" min="0" step="any" value="'+esc(prefill)+'" data-rendered="'+esc(prefill)+'" data-canonical="'+esc(canonicalPrefill)+'" placeholder="0" /></label>'+
       '<label>Reps<input aria-label="Reps" id="in-r" inputmode="numeric" type="number" min="0" step="1" value="'+esc(repsPrefill)+'" /></label>'+
       '<button class="btn" id="log-set">Log set</button></div>'+
+      /* Jan 2, 2027: machine total (Hack Squat 90) also shows
+         45 each side under the box, live as he types. */
+      '<p class="each-side" id="each-side-hint">'+esc(eachSideHintText(canonicalPrefill,eq))+'</p>'+
       '<div id="weight-reason-box">'+weightReasonHtml(ex,eq)+'</div>'+
       feelingHtml(ex);
       var exLinks=[];
@@ -3388,6 +3393,14 @@ function gymWeightText(w,eq){
 function gymSetText(s,eq){
   if(Number(s[0])<=0)return "bodyweight \u00d7 "+s[1];
   return gymWeightText(s[0],eq)+" \u00d7 "+s[1];
+}
+/* Machine entered as total: show what goes on each side
+   (90 total -> 45 lb each side). Other setups already show
+   the each-side/each number in the box itself. */
+function eachSideHintText(w,eq){
+  w=Number(w)||0;
+  if(w<=0||!eq||eq.equip!=="machine"||eq.mode==="side")return "";
+  return "= "+unitText(w/2)+" each side";
 }
 function gymInputLabel(eq){
   var l="Weight";
@@ -4886,6 +4899,8 @@ function updateWsTotal(){
   var inp=document.getElementById("in-w");
   var t=document.getElementById("ws-live");
   if(t)t.innerHTML=(!inp||inp.value==="")?"":weightLiveHtml(currentCanonicalWeight(),eq);
+  var es=document.getElementById("each-side-hint");
+  if(es)es.textContent=(!inp||inp.value==="")?"":eachSideHintText(currentCanonicalWeight(),eq);
   updatePlates();
 }
 /* Remove an added exercise from the current workout. Its sets are also
