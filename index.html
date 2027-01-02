@@ -2228,8 +2228,31 @@ function planIndex(wd){return wd>=0&&wd<6?wd:-1;}
 function planForWeekday(wd){var idx=planIndex(wd);return idx>=0?currentWeek()[idx]:null;}
 function planMuscles(plan){var out=[];if(plan)plan.groups.forEach(function(g){if(out.indexOf(g.muscle)<0)out.push(g.muscle);});return out;}
 function planTotalSets(plan){var n=0;if(plan)plan.groups.forEach(function(g){g.exercises.forEach(function(ex){n+=Number(ex.sets)||0;});});return n;}
+/* A scheduled plan counts as done only when that plan itself was
+   finished on or after its day (title + note, so Tuesday heavy legs
+   and Friday pump legs never cover each other). Jan 2, 2027: Thu
+   chest/back done Fri made Fri look "done", so Fri legs vanished and
+   Saturday showed plain Rest day with no legs option. A stale
+   in-progress workout for a different plan (his Resume card) must
+   not hide the suggestion either; an in-progress copy of the missed
+   plan itself is covered by Resume, so it is not suggested again. */
+function workoutMatchesPlan(w,plan){
+  if(!w||!plan||w.t!==plan.title||histSets(w)<=0)return false;
+  var wp=planForWorkout(w);
+  return !!wp&&wp.note===plan.note;
+}
+function scheduledPlanDone(plan,iso){
+  var found=false;
+  HISTORY.forEach(function(w){
+    if(found||!w.dateISO||w.dateISO<iso||w.dateISO>dateISOOf(today))return;
+    if((w.status==="finished"||w.status==="in-progress")&&workoutMatchesPlan(w,plan))found=true;
+  });
+  return found;
+}
 function missedStreakBeforeToday(){
-  if(completedForDateISO(dateISOOf(today))||inProgressWorkout())return [];
+  var prog=inProgressWorkout();
+  if(completedForDateISO(dateISOOf(today)))return [];
+  if(prog&&prog.dateISO===dateISOOf(today))return [];
   var hasPast=false;
   HISTORY.forEach(function(w){if(w.status==="finished"&&histSets(w)>0&&w.dateISO&&w.dateISO<dateISOOf(today))hasPast=true;});
   if(!hasPast)return [];
@@ -2237,9 +2260,10 @@ function missedStreakBeforeToday(){
   for(var back=1;back<=14;back++){
     var d=new Date(today.getFullYear(),today.getMonth(),today.getDate()-back);
     var iso=dateISOOf(d),wd=d.getDay();
-    if(completedForDateISO(iso))break;
     var plan=planForWeekday(wd);
-    if(plan)missed.push({weekday:wd,dateISO:iso,plan:plan});
+    if(!plan)continue;
+    if(scheduledPlanDone(plan,iso))break;
+    missed.push({weekday:wd,dateISO:iso,plan:plan});
   }
   return missed.reverse();
 }
@@ -2255,9 +2279,12 @@ function scheduleSuggestion(){
   if(!missed.length)return null;
   if(missed.length===1){
     var one=missed[0];
+    var displaced=completedForDateISO(one.dateISO);
+    var first=displaced&&displaced.t!==one.plan.title?
+      DAY_NAMES[one.weekday]+" "+one.plan.title+" moved: you did "+displaced.t+" on "+DAY_NAMES[one.weekday]+". Today: "+DAY_NAMES[one.weekday]+" "+one.plan.title+".":
+      "Missed "+DAY_NAMES[one.weekday]+". Today: "+DAY_NAMES[one.weekday]+" "+one.plan.title+".";
     return {kind:"one",missed:missed,plan:one.plan,planWeekday:one.weekday,
-      lines:["Missed "+DAY_NAMES[one.weekday]+". Today: "+DAY_NAMES[one.weekday]+" "+one.plan.title+".",
-        normalDayLine(1)+".",normalDayLine(2)+"."]};
+      lines:[first,normalDayLine(1)+".",normalDayLine(2)+"."]};
   }
   var byWeekday={},unique=[];
   missed.forEach(function(item){
@@ -3937,13 +3964,20 @@ function weekDayStatus(){
       continue;
     }
     var plan=week[pi];
-    var st=done?"done":(i<dow?(makeupForWeekday(i)?"madeup":"skipped"):(i===dow?"today":"upcoming"));
+    /* Done means this weekday's own plan was finished that day. A
+       makeup done that day (Thu chest/back on Fri) does not mark
+       Fri legs done — Fri legs is missed until made up (Jan 2). */
+    var planDone=null;
+    if(plan)HISTORY.forEach(function(w){
+      if(w.dateISO===dateISOOf(d)&&w.status==="finished"&&workoutMatchesPlan(w,plan)&&(!planDone||histSets(w)>histSets(planDone)))planDone=w;
+    });
+    var st=planDone?"done":(i<dow?(makeupForWeekday(i)?"madeup":"skipped"):(i===dow?"today":"upcoming"));
     var title=plan?plan.title:"Workout";
-    if(i===dow&&!done){
+    if(i===dow&&!planDone){
       if(state.restTodayISO===dateISOOf(today)){title="Rest day";st="rest";}
       else{var suggestion=scheduleSuggestion();if(suggestion)title=suggestion.plan.title;}
     }
-    out.push({day:DAY_SHORT[i],label:label,title:title,status:st,sets:done?histSets(done):0});
+    out.push({day:DAY_SHORT[i],label:label,title:title,status:st,sets:planDone?histSets(planDone):0});
   }
   return out;
 }
